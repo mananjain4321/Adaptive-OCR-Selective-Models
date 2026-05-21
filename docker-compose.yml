@@ -1,0 +1,89 @@
+version: '3.8'
+
+services:
+  # PostgreSQL (optional for job persistence)
+  # postgres:
+  #   image: postgres:15-alpine
+  #   environment:
+  #     POSTGRES_DB: ocr_platform
+  #     POSTGRES_USER: ocr_user
+  #     POSTGRES_PASSWORD: secure_password
+  #   volumes:
+  #     - postgres_data:/var/lib/postgresql/data
+  #   ports:
+  #     - "5432:5432"
+
+  # Redis (for caching and job queue)
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+
+  # Backend API
+  backend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DEBUG=False
+      - REDIS_URL=redis://redis:6379
+      - CELERY_BROKER=redis://redis:6379/0
+      - CELERY_BACKEND=redis://redis:6379/1
+      - USE_GPU=False
+    volumes:
+      - ./backend/storage:/app/storage
+      - ./backend/logs:/app/logs
+      - ./backend/temp:/app/temp
+    depends_on:
+      - redis
+    networks:
+      - ocr_network
+
+  # Celery Worker (optional for async processing)
+  celery:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.backend
+    command: celery -A app.workers worker -l info
+    environment:
+      - REDIS_URL=redis://redis:6379
+      - CELERY_BROKER=redis://redis:6379/0
+      - CELERY_BACKEND=redis://redis:6379/1
+      - USE_GPU=False
+    volumes:
+      - ./backend/storage:/app/storage
+      - ./backend/logs:/app/logs
+    depends_on:
+      - redis
+      - backend
+    networks:
+      - ocr_network
+
+  # Frontend + Nginx
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.frontend
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+    networks:
+      - ocr_network
+
+volumes:
+  redis_data:
+  postgres_data:
+
+networks:
+  ocr_network:
+    driver: bridge
+
+# GPU Runtime Support (uncomment for NVIDIA GPU)
+# docker run --gpus all --rm nvidia/cuda:12.1.1-runtime-ubuntu22.04 nvidia-smi
+# Set in docker-compose: runtime: nvidia
