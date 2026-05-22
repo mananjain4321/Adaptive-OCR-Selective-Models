@@ -159,6 +159,7 @@ class OCREngineManager:
     
     _instance = None
     _engines: Dict[str, BaseOCREngine] = {}
+    _heavy_engines = {"trocr", "mmocr", "nougat", "surya", "doctr", "kerasocr"}
     
     def __new__(cls):
         if cls._instance is None:
@@ -181,6 +182,7 @@ class OCREngineManager:
         name: str,
         display_name: str,
         reason: str,
+        runtime_status: str = "FAILED",
         gpu_supported: bool = False,
         supported_languages: Optional[List[str]] = None,
         model_size_mb: int = 0,
@@ -193,6 +195,7 @@ class OCREngineManager:
             "initialized": False,
             "available": False,
             "reason": reason,
+            "runtime_status": runtime_status,
             "gpu_supported": gpu_supported,
             "supported_languages": supported_languages or [],
             "model_size_mb": model_size_mb,
@@ -212,6 +215,7 @@ class OCREngineManager:
                     key,
                     engine.engine_name,
                     "engine initialization failed (check backend logs)",
+                    runtime_status="FAILED",
                     gpu_supported=engine.use_gpu,
                     supported_languages=engine.supported_languages,
                     model_size_mb=engine.model_size_mb,
@@ -221,10 +225,23 @@ class OCREngineManager:
     
     def set_active_engine(self, name: str) -> bool:
         """Set the active OCR engine"""
-        engine = self.get_engine(name)
+        key = name.lower()
+        engine = self.get_engine(key)
         if engine is None:
             logger.error(f"Engine not found: {name}")
             return False
+
+        if self.active_engine is not None and self.active_engine is not engine:
+            previous_key = None
+            for candidate_key, candidate_engine in self._engines.items():
+                if candidate_engine is self.active_engine:
+                    previous_key = candidate_key
+                    break
+            if previous_key in self._heavy_engines or key in self._heavy_engines:
+                try:
+                    self.active_engine.shutdown()
+                except Exception as exc:
+                    logger.warning(f"Failed to unload inactive heavy engine: {exc}")
         
         self.active_engine = engine
         logger.info(f"Active engine set to: {name}")
@@ -239,6 +256,7 @@ class OCREngineManager:
                 "initialized": engine.initialized,
                 "available": True,
                 "reason": "",
+                "runtime_status": "READY" if engine.initialized else "LOADING",
                 "gpu_supported": engine.use_gpu,
                 "supported_languages": engine.supported_languages,
                 "model_size_mb": engine.model_size_mb,

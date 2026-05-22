@@ -28,6 +28,7 @@ scikit-image>=0.26.0; python_version >= "3.14"
 pytesseract==0.3.10; python_version < "3.14"
 pytesseract>=0.3.13; python_version >= "3.14"
 easyocr==1.7.0
+rapidocr-onnxruntime>=1.4.4
 python-doctr==0.7.0; python_version < "3.14"
 python-doctr>=1.0.1; python_version >= "3.14"
 transformers==4.35.2; python_version < "3.14"
@@ -37,6 +38,17 @@ torch>=2.12.0; python_version >= "3.14"
 torchvision==0.16.1; python_version < "3.14"
 torchvision>=0.27.0; python_version >= "3.14"
 paddleocr==2.7.0.3; python_version < "3.13"
+paddlepaddle==2.6.1; python_version < "3.13"
+mmengine>=0.10.7; python_version < "3.13"
+mmcv>=2.2.0; python_version < "3.13"
+mmdet>=3.3.0; python_version < "3.13"
+mmocr>=1.0.1; python_version < "3.13"
+nougat-ocr>=0.1.17
+pytorch-lightning>=2.4.0
+surya-ocr>=0.14.0
+keras-ocr>=0.9.3
+tensorflow>=2.18.0; python_version < "3.13"
+google-cloud-vision>=3.10.2
 
 # Document Export
 python-docx==0.8.11; python_version < "3.14"

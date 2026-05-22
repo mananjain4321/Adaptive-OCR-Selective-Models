@@ -44,6 +44,12 @@ from app.engines.easyocr_engine import EasyOCREngine
 from app.engines.surya_engine import SuryaOCREngine
 from app.engines.trocr_engine import TrOCREngine
 from app.engines.doctr_engine import DocTREngine
+from app.engines.mmocr_engine import MMOCREngine
+from app.engines.rapidocr_engine import RapidOCREngine
+from app.engines.nougat_engine import NougatOCREngine
+from app.engines.kerasocr_engine import KerasOCREngine
+from app.engines.microsoft_ocr_engine import MicrosoftOCREngine
+from app.engines.google_vision_engine import GoogleVisionOCREngine
 
 
 ENGINE_CLASS_MAP: Dict[str, Type[BaseOCREngine]] = {
@@ -53,6 +59,12 @@ ENGINE_CLASS_MAP: Dict[str, Type[BaseOCREngine]] = {
     "surya": SuryaOCREngine,
     "trocr": TrOCREngine,
     "doctr": DocTREngine,
+    "mmocr": MMOCREngine,
+    "rapidocr": RapidOCREngine,
+    "nougat": NougatOCREngine,
+    "kerasocr": KerasOCREngine,
+    "microsoft_ocr": MicrosoftOCREngine,
+    "google_vision": GoogleVisionOCREngine,
 }
 
 

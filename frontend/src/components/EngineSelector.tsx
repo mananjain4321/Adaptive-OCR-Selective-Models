@@ -8,6 +8,7 @@ interface Engine {
   display_name: string;
   initialized: boolean;
   available: boolean;
+  runtime_status: 'READY' | 'LOADING' | 'FAILED' | 'INSTALLING' | 'MISSING_MODEL' | 'INCOMPATIBLE_PYTHON';
   reason?: string;
   gpu_supported: boolean;
   supported_languages: string[];
@@ -48,11 +49,17 @@ export const EngineSelector: React.FC = () => {
     };
 
     loadEngines();
-  }, [selectedEngine, setSelectedEngine]);
+  }, [setSelectedEngine]);
 
   if (loading) {
     return <div className="text-center text-gray-500">Loading engines...</div>;
   }
+
+  const statusColor = (status: Engine['runtime_status']) => {
+    if (status === 'READY') return 'text-green-700';
+    if (status === 'LOADING' || status === 'INSTALLING') return 'text-amber-700';
+    return 'text-red-700';
+  };
 
   return (
     <div className="space-y-4">
@@ -74,8 +81,8 @@ export const EngineSelector: React.FC = () => {
           >
             <div className="text-left">
               <h4 className="font-semibold text-gray-900">{engine.display_name}</h4>
-              <p className="text-xs text-gray-600 mt-1">
-                {engine.initialized ? 'Ready' : 'Not initialized'}
+              <p className={`text-xs mt-1 font-medium ${statusColor(engine.runtime_status)}`}>
+                {engine.runtime_status}
               </p>
               {!engine.available && engine.reason && (
                 <p className="text-xs text-red-600 mt-1">{engine.reason}</p>

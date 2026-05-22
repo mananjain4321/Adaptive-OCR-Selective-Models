@@ -107,8 +107,8 @@ class Settings(BaseSettings):
     PAGE_BATCH_SIZE: int = 5
     
     # Performance
-    THREAD_POOL_SIZE: int = 8
-    PROCESS_POOL_SIZE: int = 4
+    THREAD_POOL_SIZE: int = 1
+    PROCESS_POOL_SIZE: int = 1
     
     class Config:
         env_file = str(Path(__file__).resolve().parents[3] / ".env")

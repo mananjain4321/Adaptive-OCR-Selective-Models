@@ -7,6 +7,7 @@ import time
 import json
 from pathlib import Path
 from app.engines import ocr_engine_manager
+from app.engines.base import OCRResult
 from app.services.pdf_service import PDFProcessorService
 from app.services.preprocess_service import ImagePreprocessor
 from app.config import settings
@@ -20,6 +21,102 @@ class OCRExtractionService:
     def __init__(self):
         self.pdf_service = PDFProcessorService()
         self.preprocessor = ImagePreprocessor()
+
+    @staticmethod
+    def _text_quality_score(text: str) -> float:
+        cleaned = (text or "").strip()
+        if not cleaned:
+            return 0.0
+        letters = sum(1 for ch in cleaned if ch.isalpha())
+        digits = sum(1 for ch in cleaned if ch.isdigit())
+        total = len(cleaned)
+        alpha_ratio = letters / max(total, 1)
+        digit_penalty = 0.3 if digits > letters else 0.0
+        return float(total * (0.5 + alpha_ratio) - (digit_penalty * total))
+
+    def _extract_best_result(
+        self,
+        engine,
+        page_image: str,
+        language: str,
+        preprocess: bool,
+        temp_dir: Path,
+        page_number: int,
+    ) -> OCRResult:
+        # Run on original page first.
+        original_result = engine.extract(page_image, language)
+        best = original_result
+        best_score = self._text_quality_score(original_result.text) + float(original_result.confidence) * 100.0
+
+        if preprocess:
+            preprocessed_path = str(temp_dir / f"preprocessed_{page_number}.png")
+            self.preprocessor.preprocess_for_ocr(page_image, preprocessed_path)
+            preprocessed_result = engine.extract(preprocessed_path, language)
+            pre_score = self._text_quality_score(preprocessed_result.text) + float(preprocessed_result.confidence) * 100.0
+            if pre_score > best_score:
+                best = preprocessed_result
+                best_score = pre_score
+        return best
+
+    def _is_usable_result(self, result: OCRResult) -> bool:
+        text = (result.text or "").strip()
+        if not text:
+            return False
+        if self._text_quality_score(text) < 20:
+            return False
+        return True
+
+    def _rescue_result_with_backups(
+        self,
+        primary_result: OCRResult,
+        current_engine_name: str,
+        page_image: str,
+        language: str,
+        preprocess: bool,
+        temp_dir: Path,
+        page_number: int,
+    ) -> OCRResult:
+        if self._is_usable_result(primary_result):
+            return primary_result
+
+        backup_order = ["rapidocr", "tesseract", "easyocr"]
+        for backup_name in backup_order:
+            if backup_name == current_engine_name:
+                continue
+            backup_engine = ocr_engine_manager.get_engine(backup_name)
+            if backup_engine is None:
+                continue
+            try:
+                backup_result = self._extract_best_result(
+                    engine=backup_engine,
+                    page_image=page_image,
+                    language=language,
+                    preprocess=preprocess,
+                    temp_dir=temp_dir,
+                    page_number=page_number,
+                )
+                if self._is_usable_result(backup_result):
+                    logger.warning(
+                        "Recovered low-quality OCR page %s from engine '%s' using backup '%s'",
+                        page_number,
+                        current_engine_name,
+                        backup_name,
+                    )
+                    return OCRResult(
+                        text=backup_result.text,
+                        confidence=backup_result.confidence,
+                        language=backup_result.language,
+                        processing_time=primary_result.processing_time + backup_result.processing_time,
+                        raw_data={
+                            "fallback_engine": backup_name,
+                            "primary_confidence": primary_result.confidence,
+                            "backup_confidence": backup_result.confidence,
+                        },
+                    )
+            except Exception as exc:
+                logger.warning("Backup OCR engine '%s' failed for page %s: %s", backup_name, page_number, exc)
+                continue
+        return primary_result
     
     def extract_from_pdf(
         self,
@@ -29,6 +126,7 @@ class OCRExtractionService:
         preprocess: bool = True,
         batch_size: int = 5,
         progress_callback=None,
+        page_callback=None,
     ) -> Dict[str, Any]:
         """
         Extract text from PDF using specified engine
@@ -77,15 +175,36 @@ class OCRExtractionService:
             
             for i, page_image in enumerate(page_images, 1):
                 logger.info(f"Processing page {i}/{len(page_images)}")
+                if page_callback is not None:
+                    try:
+                        page_callback(
+                            {
+                                "event": "page_started",
+                                "page_number": i,
+                                "total_pages": len(page_images),
+                            }
+                        )
+                    except Exception as callback_error:
+                        logger.warning(f"Page callback failed: {callback_error}")
                 
-                # Preprocess if enabled
-                if preprocess:
-                    preprocess_output = str(temp_dir / f"preprocessed_{i}.png")
-                    self.preprocessor.preprocess_for_ocr(page_image, preprocess_output)
-                    page_image = preprocess_output
-                
-                # Extract text
-                result = engine.extract(page_image, language)
+                # Extract text using best-of(original, preprocessed) strategy.
+                result = self._extract_best_result(
+                    engine=engine,
+                    page_image=page_image,
+                    language=language,
+                    preprocess=preprocess,
+                    temp_dir=temp_dir,
+                    page_number=i,
+                )
+                result = self._rescue_result_with_backups(
+                    primary_result=result,
+                    current_engine_name=engine_name,
+                    page_image=page_image,
+                    language=language,
+                    preprocess=preprocess,
+                    temp_dir=temp_dir,
+                    page_number=i,
+                )
                 
                 extraction_results["pages"].append({
                     "page_number": i,
@@ -103,6 +222,21 @@ class OCRExtractionService:
                         progress_callback(i, len(page_images))
                     except Exception as callback_error:
                         logger.warning(f"Progress callback failed: {callback_error}")
+                if page_callback is not None:
+                    try:
+                        page_callback(
+                            {
+                                "event": "page_complete",
+                                "page_number": i,
+                                "total_pages": len(page_images),
+                                "text": result.text,
+                                "confidence": result.confidence,
+                                "language": result.language,
+                                "processing_time": result.processing_time,
+                            }
+                        )
+                    except Exception as callback_error:
+                        logger.warning(f"Page callback failed: {callback_error}")
             
             # Calculate statistics
             extraction_results["full_text"] = "\n\n".join(all_text)
@@ -142,16 +276,25 @@ class OCRExtractionService:
             
             ocr_engine_manager.set_active_engine(engine_name)
             
-            # Preprocess if enabled
-            if preprocess:
-                temp_dir = settings.TEMP_DIR
-                temp_dir.mkdir(parents=True, exist_ok=True)
-                preprocessed_path = str(temp_dir / "preprocessed_image.png")
-                self.preprocessor.preprocess_for_ocr(image_path, preprocessed_path)
-                image_path = preprocessed_path
-            
-            # Extract
-            result = engine.extract(image_path, language)
+            temp_dir = settings.TEMP_DIR
+            temp_dir.mkdir(parents=True, exist_ok=True)
+            result = self._extract_best_result(
+                engine=engine,
+                page_image=image_path,
+                language=language,
+                preprocess=preprocess,
+                temp_dir=temp_dir,
+                page_number=1,
+            )
+            result = self._rescue_result_with_backups(
+                primary_result=result,
+                current_engine_name=engine_name,
+                page_image=image_path,
+                language=language,
+                preprocess=preprocess,
+                temp_dir=temp_dir,
+                page_number=1,
+            )
             
             extraction_time = time.time() - start_time
             

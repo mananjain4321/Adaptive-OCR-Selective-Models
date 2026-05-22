@@ -8,6 +8,7 @@ from app.services import FileUploadService, PDFProcessorService, LanguageDetecti
 from datetime import datetime
 from app.orchestrator import job_manager
 from app.models import ocr_repository
+from app.websocket import stream_manager
 
 router = APIRouter(prefix="/api", tags=["upload"])
 logger = logging.getLogger(__name__)
@@ -37,6 +38,7 @@ async def upload_file(file: UploadFile = File(...)):
         
         # Save file
         job_id, file_path = file_service.save_uploaded_file(contents, file.filename)
+        stream_manager.emit(job_id, "upload_started", {"file_name": file.filename, "file_size": file_size})
         
         # Extract metadata
         metadata = {}
@@ -53,6 +55,15 @@ async def upload_file(file: UploadFile = File(...)):
             job_id=job_id,
             total_pages=total_pages,
             language=detected_language,
+        )
+        stream_manager.emit(
+            job_id,
+            "pdf_ready",
+            {
+                "total_pages": total_pages,
+                "language": detected_language,
+                "file_name": file.filename,
+            },
         )
         ocr_repository.upsert_document(
             document_id=job_id,

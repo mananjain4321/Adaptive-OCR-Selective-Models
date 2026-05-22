@@ -129,13 +129,12 @@ class ImagePreprocessor:
             if image is None:
                 raise ValueError(f"Could not read image: {image_path}")
             
-            # Apply preprocessing steps
-            image = ImagePreprocessor.deskew(image)
+            # Conservative preprocessing for document OCR:
+            # avoid aggressive border-cropping/sharpening that can destroy text blocks.
+            image = ImagePreprocessor.deskew(image, angle_threshold=7.0)
             image = ImagePreprocessor.denoise(image)
             image = ImagePreprocessor.enhance_contrast(image)
-            image = ImagePreprocessor.sharpen(image)
-            image = ImagePreprocessor.remove_borders(image)
-            
+
             if output_path:
                 cv2.imwrite(output_path, image)
             
