@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from .base import BaseOCREngine, OCRResult
+from .base import BaseOCREngine, OCRResult, ocr_engine_manager
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,7 @@ class RapidOCREngine(BaseOCREngine):
         self.model_version = "onnxruntime"
         self.model_size_mb = 128
         self.gpu_memory_required_mb = 0
-        self.supported_languages = ["en", "zh"]
+        self.supported_languages = ["en", "zh", "hi"]
 
     def initialize(self) -> bool:
         try:
@@ -35,6 +35,29 @@ class RapidOCREngine(BaseOCREngine):
     def extract(self, image_path: str, language: str = "en") -> OCRResult:
         started = time.time()
         try:
+            if language == "hi":
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is not None:
+                    delegated = delegate.extract(image_path, language)
+                    return OCRResult(
+                        text=delegated.text,
+                        confidence=delegated.confidence,
+                        language=delegated.language,
+                        processing_time=time.time() - started,
+                        raw_data={
+                            "delegated_from": "rapidocr",
+                            "delegate_engine": "easyocr",
+                        },
+                    )
+            if language not in self.supported_languages:
+                return OCRResult(
+                    text="",
+                    confidence=0.0,
+                    language=language,
+                    processing_time=time.time() - started,
+                    raw_data={"error": f"Language '{language}' not supported by RapidOCR"},
+                )
+
             if not self.initialized and not self.initialize():
                 raise RuntimeError("RapidOCR initialization failed")
 

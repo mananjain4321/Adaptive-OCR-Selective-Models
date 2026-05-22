@@ -7,6 +7,8 @@ from typing import Optional
 from pydantic_settings import BaseSettings
 from pydantic import field_validator
 
+_BACKEND_ROOT = Path(__file__).resolve().parents[2]
+
 
 class Settings(BaseSettings):
     """Main application settings"""
@@ -21,8 +23,8 @@ class Settings(BaseSettings):
     CORS_ORIGINS: list = ["*"]
     
     # File upload settings
-    UPLOAD_DIR: Path = Path("./storage/uploads")
-    TEMP_DIR: Path = Path("./temp")
+    UPLOAD_DIR: Path = _BACKEND_ROOT / "storage" / "uploads"
+    TEMP_DIR: Path = _BACKEND_ROOT / "temp"
     MAX_UPLOAD_SIZE: int = 500 * 1024 * 1024  # 500MB
     ALLOWED_EXTENSIONS: set = {"pdf", "png", "jpg", "jpeg", "tiff", "bmp", "webp"}
     
@@ -44,7 +46,7 @@ class Settings(BaseSettings):
     OCR_ENGINE_PYTHON_EXECUTABLES: dict[str, str] = {}
     
     # Model download settings
-    MODELS_DIR: Path = Path("./storage/models")
+    MODELS_DIR: Path = _BACKEND_ROOT / "storage" / "models"
     HUGGINGFACE_CACHE: Optional[str] = None
     AUTO_DOWNLOAD_MODELS: bool = True
     MODEL_CACHE_ENABLED: bool = True
@@ -66,7 +68,7 @@ class Settings(BaseSettings):
     
     # Redis settings
     REDIS_URL: str = "redis://localhost:6379"
-    SQLITE_DB_PATH: str = "./storage/ocr.db"
+    SQLITE_DB_PATH: str = str(_BACKEND_ROOT / "storage" / "ocr.db")
     
     # Celery settings
     CELERY_BROKER: str = "redis://localhost:6379/0"
@@ -88,7 +90,7 @@ class Settings(BaseSettings):
     
     # Logging settings
     LOG_LEVEL: str = "INFO"
-    LOG_DIR: Path = Path("./logs")
+    LOG_DIR: Path = _BACKEND_ROOT / "logs"
     STRUCTURED_LOGGING: bool = True
     
     # Monitoring settings
@@ -147,6 +149,26 @@ class Settings(BaseSettings):
             except Exception:
                 return {}
         return {}
+
+    @field_validator("UPLOAD_DIR", "TEMP_DIR", "MODELS_DIR", "LOG_DIR", mode="before")
+    @classmethod
+    def normalize_path_fields(cls, value):
+        if value is None or value == "":
+            return value
+        p = Path(value)
+        if not p.is_absolute():
+            p = (_BACKEND_ROOT / p).resolve()
+        return p
+
+    @field_validator("SQLITE_DB_PATH", mode="before")
+    @classmethod
+    def normalize_sqlite_path(cls, value):
+        if value is None or value == "":
+            return str(_BACKEND_ROOT / "storage" / "ocr.db")
+        p = Path(value)
+        if not p.is_absolute():
+            p = (_BACKEND_ROOT / p).resolve()
+        return str(p)
 
 
 settings = Settings()

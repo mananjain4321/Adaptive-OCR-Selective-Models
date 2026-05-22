@@ -81,7 +81,21 @@ class ExternalPythonOCREngine(BaseOCREngine):
             try:
                 payload = json.loads(stdout)
             except json.JSONDecodeError:
-                payload = {"ok": False, "error": f"Invalid runner output: {stdout[:500]}"}
+                # Some runtimes print auxiliary logs on stdout; recover the final JSON line.
+                lines = [ln.strip() for ln in stdout.splitlines() if ln.strip()]
+                parsed = None
+                for candidate in reversed(lines):
+                    if not (candidate.startswith("{") and candidate.endswith("}")):
+                        continue
+                    try:
+                        parsed = json.loads(candidate)
+                        break
+                    except json.JSONDecodeError:
+                        continue
+                if parsed is not None:
+                    payload = parsed
+                else:
+                    payload = {"ok": False, "error": f"Invalid runner output: {stdout[:500]}"}
 
         if proc.returncode != 0:
             err = payload.get("error") if payload else None
