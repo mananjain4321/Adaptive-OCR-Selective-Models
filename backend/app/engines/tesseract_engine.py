@@ -9,8 +9,10 @@ import cv2
 from pathlib import Path
 import os
 import shutil
+import tempfile
 
 from .base import BaseOCREngine, OCRResult, PageOCRResult
+from .base import ocr_engine_manager
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +45,33 @@ class TesseractOCREngine(BaseOCREngine):
             "hi": "hin",
             "bn": "ben",
         }
+        self._installed_langs: set[str] | None = None
+
+    def _ensure_tessdata_language(self, lang_code: str) -> None:
+        if not lang_code or lang_code == "eng":
+            return
+        tessdata_prefix = os.environ.get("TESSDATA_PREFIX", "")
+        if not tessdata_prefix:
+            return
+        tessdata_dir = Path(tessdata_prefix)
+        tessdata_dir.mkdir(parents=True, exist_ok=True)
+        target = tessdata_dir / f"{lang_code}.traineddata"
+        if target.exists():
+            return
+        url = f"https://github.com/tesseract-ocr/tessdata_fast/raw/main/{lang_code}.traineddata"
+        try:
+            import requests
+
+            resp = requests.get(url, timeout=30)
+            resp.raise_for_status()
+            with tempfile.NamedTemporaryFile(delete=False, suffix=".traineddata") as tmp:
+                tmp.write(resp.content)
+                temp_path = Path(tmp.name)
+            temp_path.replace(target)
+            logger.info("Downloaded Tesseract language data: %s", target)
+            self._installed_langs = None
+        except Exception as exc:
+            logger.warning("Unable to auto-download Tesseract '%s' language data: %s", lang_code, exc)
     
     def initialize(self) -> bool:
         """Initialize Tesseract"""
@@ -85,6 +114,20 @@ class TesseractOCREngine(BaseOCREngine):
         start_time = time.time()
         
         try:
+            if language == "hi":
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is not None:
+                    delegated = delegate.extract(image_path, language)
+                    return OCRResult(
+                        text=delegated.text,
+                        confidence=delegated.confidence,
+                        language=delegated.language,
+                        processing_time=time.time() - start_time,
+                        raw_data={
+                            "delegated_from": "tesseract",
+                            "delegate_engine": "easyocr",
+                        },
+                    )
             if not self.initialized and not self.initialize():
                 raise RuntimeError("Tesseract engine is not initialized")
 
@@ -98,6 +141,23 @@ class TesseractOCREngine(BaseOCREngine):
             
             # Configure language
             lang_config = self.lang_map.get(language, "eng")
+            if language == "hi":
+                self._ensure_tessdata_language("hin")
+                lang_config = "hin+eng"
+            else:
+                self._ensure_tessdata_language(lang_config)
+            if self._installed_langs is None:
+                try:
+                    self._installed_langs = set(self.pytesseract.get_languages(config=""))
+                except Exception:
+                    self._installed_langs = set()
+            required_langs = set(lang_config.split("+"))
+            if self._installed_langs and not required_langs.issubset(self._installed_langs):
+                logger.warning(
+                    "Tesseract language model '%s' not installed. Falling back to 'eng'.",
+                    lang_config,
+                )
+                lang_config = "eng"
             
             # Run OCR with confidence data
             data = self.pytesseract.image_to_data(

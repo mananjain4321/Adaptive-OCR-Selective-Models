@@ -86,6 +86,16 @@ class OCRExtractionService:
             backup_engine = ocr_engine_manager.get_engine(backup_name)
             if backup_engine is None:
                 continue
+            supported = set((backup_engine.get_supported_languages() or []))
+            if language not in supported and "en" not in supported:
+                continue
+            if language not in supported and language != "en":
+                logger.info(
+                    "Skipping backup engine '%s' for language '%s' (unsupported)",
+                    backup_name,
+                    language,
+                )
+                continue
             try:
                 backup_result = self._extract_best_result(
                     engine=backup_engine,

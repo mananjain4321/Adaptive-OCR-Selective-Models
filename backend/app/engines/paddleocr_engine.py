@@ -6,10 +6,11 @@ import numpy as np
 from typing import List, Dict, Any, Optional
 import time
 import cv2
+import os
 from pathlib import Path
 from collections.abc import Mapping, Sequence
 
-from .base import BaseOCREngine, OCRResult, PageOCRResult
+from .base import BaseOCREngine, OCRResult, PageOCRResult, ocr_engine_manager
 
 logger = logging.getLogger(__name__)
 
@@ -24,27 +25,47 @@ class PaddleOCREngine(BaseOCREngine):
         self.model_size_mb = 256
         self.gpu_memory_required_mb = 2048
         self.supported_languages = ["en", "zh", "ja", "ko", "fr", "de", "es", "ru", "ar", "hi"]
+        self._model_cache: Dict[str, Any] = {}
+        self._lang_alias = {}
+
+    def _paddle_lang(self, language: str) -> str:
+        code = (language or "en").strip().lower()
+        if code in self.supported_languages:
+            return self._lang_alias.get(code, code)
+        return "en"
+
+    def _build_model(self, lang: str):
+        import paddleocr
+        if not self.use_gpu:
+            os.environ.setdefault("FLAGS_use_mkldnn", "0")
+            os.environ.setdefault("FLAGS_enable_pir_api", "0")
+
+        try:
+            return paddleocr.PaddleOCR(
+                lang=lang,
+                device="gpu:0" if self.use_gpu else "cpu",
+                use_textline_orientation=True,
+            )
+        except TypeError:
+            return paddleocr.PaddleOCR(
+                lang=lang,
+                use_gpu=self.use_gpu,
+                use_angle_cls=True,
+            )
+
+    def _get_model_for_language(self, language: str):
+        lang = self._paddle_lang(language)
+        model = self._model_cache.get(lang)
+        if model is not None:
+            return model
+        model = self._build_model(lang)
+        self._model_cache[lang] = model
+        return model
     
     def initialize(self) -> bool:
         """Initialize PaddleOCR"""
         try:
-            import paddleocr
-
-            lang = "en"
-            try:
-                # PaddleOCR 3.x API
-                self.model = paddleocr.PaddleOCR(
-                    lang=lang,
-                    device="gpu:0" if self.use_gpu else "cpu",
-                    use_textline_orientation=True,
-                )
-            except TypeError:
-                # PaddleOCR 2.x API fallback
-                self.model = paddleocr.PaddleOCR(
-                    lang=lang,
-                    use_gpu=self.use_gpu,
-                    use_angle_cls=True,
-                )
+            self.model = self._get_model_for_language("en")
             
             self.initialized = True
             logger.info("PaddleOCR initialized successfully")
@@ -62,6 +83,23 @@ class PaddleOCREngine(BaseOCREngine):
         start_time = time.time()
         
         try:
+            if language == "hi":
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is not None:
+                    delegated = delegate.extract(image_path, language)
+                    return OCRResult(
+                        text=delegated.text,
+                        confidence=delegated.confidence,
+                        language=delegated.language,
+                        processing_time=time.time() - start_time,
+                        raw_data={
+                            "delegated_from": "paddleocr",
+                            "delegate_engine": "easyocr",
+                        },
+                    )
+            if not self.initialized and not self.initialize():
+                raise RuntimeError("PaddleOCR initialization failed")
+
             def _collect_from_any(node: Any, texts: List[str], scores: List[float]) -> None:
                 if node is None:
                     return
@@ -133,20 +171,27 @@ class PaddleOCREngine(BaseOCREngine):
             image = cv2.imread(image_path)
             if image is None:
                 raise ValueError(f"Failed to read image: {image_path}")
+            model = self._get_model_for_language(language)
 
             # Prefer path-based inference for better compatibility across Paddle versions/builds.
             raw_result = None
             last_err: Optional[Exception] = None
-            for call_style in ("path_cls", "path_no_cls", "array_cls", "array_no_cls"):
+            for call_style in ("path_cls", "path_no_cls", "array_cls", "array_no_cls", "predict_path", "predict_array"):
                 try:
                     if call_style == "path_cls":
-                        raw_result = self.model.ocr(image_path, cls=True)
+                        raw_result = model.ocr(image_path, cls=True)
                     elif call_style == "path_no_cls":
-                        raw_result = self.model.ocr(image_path)
+                        raw_result = model.ocr(image_path)
                     elif call_style == "array_cls":
-                        raw_result = self.model.ocr(image, cls=True)
+                        raw_result = model.ocr(image, cls=True)
+                    elif call_style == "array_no_cls":
+                        raw_result = model.ocr(image)
+                    elif call_style == "predict_path" and hasattr(model, "predict"):
+                        raw_result = model.predict(image_path)
+                    elif call_style == "predict_array" and hasattr(model, "predict"):
+                        raw_result = model.predict(image)
                     else:
-                        raw_result = self.model.ocr(image)
+                        continue
                     break
                 except Exception as exc:
                     last_err = exc
@@ -163,9 +208,9 @@ class PaddleOCREngine(BaseOCREngine):
             text = "\n".join(text_lines)
 
             # PaddleOCR 3.x can expose better output via predict().
-            if not text.strip() and hasattr(self.model, "predict"):
+            if not text.strip() and hasattr(model, "predict"):
                 try:
-                    pred = self.model.predict(image)
+                    pred = model.predict(image)
                     _collect_from_any(pred, text_lines, confidences)
                     text = "\n".join(text_lines)
                 except Exception:
@@ -185,6 +230,27 @@ class PaddleOCREngine(BaseOCREngine):
         
         except Exception as e:
             logger.error(f"Error in PaddleOCR extraction: {e}")
+            if language == "hi":
+                for delegate_name in ("easyocr", "tesseract"):
+                    try:
+                        delegate = ocr_engine_manager.get_engine(delegate_name)
+                        if delegate is None:
+                            continue
+                        delegated = delegate.extract(image_path, language)
+                        if (delegated.text or "").strip():
+                            return OCRResult(
+                                text=delegated.text,
+                                confidence=delegated.confidence,
+                                language=delegated.language,
+                                processing_time=time.time() - start_time,
+                                raw_data={
+                                    "delegated_from": "paddleocr",
+                                    "delegate_engine": delegate_name,
+                                    "paddle_error": str(e),
+                                },
+                            )
+                    except Exception:
+                        continue
             return OCRResult(
                 text="",
                 confidence=0.0,

@@ -48,6 +48,12 @@ def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, e
                 detail=f"Engine unavailable in current runtime: {engine}. {engine_info.get('reason', '')}".strip(),
             )
         raise HTTPException(status_code=400, detail=f"Engine not supported: {engine}")
+    supported_languages = set(engine_obj.get_supported_languages() or [])
+    if language not in supported_languages:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Engine '{engine_key}' does not support language '{language}'. Supported: {sorted(supported_languages)}",
+        )
 
     total_pages = 1
     if file_path_str.lower().endswith(".pdf"):

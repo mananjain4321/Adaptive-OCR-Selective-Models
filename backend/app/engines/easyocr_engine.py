@@ -7,6 +7,7 @@ from typing import List, Dict, Any, Optional
 import time
 import cv2
 import os
+import shutil
 from pathlib import Path
 
 from .base import BaseOCREngine, OCRResult, PageOCRResult
@@ -27,6 +28,30 @@ class EasyOCREngine(BaseOCREngine):
             "en", "es", "fr", "de", "it", "pt", "nl", "ru", "ja", "ko", "zh", 
             "ar", "hi", "bn", "te", "ur", "fa", "he", "th", "vi", "my"
         ]
+        self._cache_root: Optional[Path] = None
+
+    def _ensure_local_easyocr_models(self) -> None:
+        if self._cache_root is None:
+            return
+        candidates = [
+            "craft_mlt_25k.pth",
+            "english_g2.pth",
+            "devanagari.pth",
+        ]
+        model_dir = self._cache_root / "model"
+        if not model_dir.exists():
+            return
+        for name in candidates:
+            src = model_dir / name
+            dst = self._cache_root / name
+            if src.exists() and not dst.exists():
+                try:
+                    shutil.copy2(src, dst)
+                except Exception:
+                    pass
+
+    def _has_model(self, filename: str) -> bool:
+        return self._cache_root is not None and (self._cache_root / filename).exists()
     
     def initialize(self) -> bool:
         """Initialize EasyOCR"""
@@ -38,27 +63,38 @@ class EasyOCREngine(BaseOCREngine):
             if not hasattr(Image, "ANTIALIAS") and hasattr(Image, "Resampling"):
                 Image.ANTIALIAS = Image.Resampling.LANCZOS  # type: ignore[attr-defined]
 
+            backend_root = Path(__file__).resolve().parents[2]
             cache_root = Path(
                 os.getenv("EASYOCR_MODULE_PATH")
-                or "./storage/models/cache/easyocr"
-            )
+                or (backend_root / "storage" / "models" / "cache" / "easyocr")
+            ).resolve()
             cache_root.mkdir(parents=True, exist_ok=True)
+            self._cache_root = cache_root
+            self._ensure_local_easyocr_models()
+
+            base_kwargs = {
+                "lang_list": ["en"],
+                "gpu": self.use_gpu,
+                "verbose": False,
+            }
+            if self._cache_root is not None:
+                base_kwargs["model_storage_directory"] = str(self._cache_root)
+                base_kwargs["user_network_directory"] = str(self._cache_root)
+                base_kwargs["download_enabled"] = False
 
             try:
-                self.model = easyocr.Reader(
-                    lang_list=["en"],
-                    gpu=self.use_gpu,
-                    model_storage_directory=str(cache_root),
-                    user_network_directory=str(cache_root),
-                    verbose=False,
-                )
+                self.model = easyocr.Reader(**base_kwargs)
             except TypeError:
                 # Compatibility fallback for older/newer EasyOCR signatures.
-                self.model = easyocr.Reader(
-                    lang_list=["en"],
-                    gpu=self.use_gpu,
-                    verbose=False,
-                )
+                fallback_kwargs = {
+                    "lang_list": ["en"],
+                    "gpu": self.use_gpu,
+                    "verbose": False,
+                }
+                if self._cache_root is not None:
+                    fallback_kwargs["model_storage_directory"] = str(self._cache_root)
+                    fallback_kwargs["user_network_directory"] = str(self._cache_root)
+                self.model = easyocr.Reader(**fallback_kwargs)
             
             self.easyocr = easyocr
             self.initialized = True
@@ -90,11 +126,16 @@ class EasyOCREngine(BaseOCREngine):
                 language = "en"
             
             if language != "en":
-                reader = self.easyocr.Reader(
-                    lang_list=[language, "en"],
-                    gpu=self.use_gpu,
-                    verbose=False,
-                )
+                reader_kwargs = {
+                    "lang_list": [language, "en"],
+                    "gpu": self.use_gpu,
+                    "verbose": False,
+                }
+                if self._cache_root is not None:
+                    reader_kwargs["model_storage_directory"] = str(self._cache_root)
+                    reader_kwargs["user_network_directory"] = str(self._cache_root)
+                    reader_kwargs["download_enabled"] = False
+                reader = self.easyocr.Reader(**reader_kwargs)
             else:
                 reader = self.model
             
