@@ -13,6 +13,7 @@ interface OCRJob {
   extractionProgress: number;
   extractedText: string;
   confidence: number;
+  pageTexts?: Record<number, string>;
 }
 
 interface AppStore {
@@ -34,6 +35,11 @@ interface AppStore {
   setIsLoading: (loading: boolean) => void;
   darkMode: boolean;
   setDarkMode: (dark: boolean) => void;
+  runtimeLogs: string[];
+  addRuntimeLog: (line: string) => void;
+  clearRuntimeLogs: () => void;
+  wsConnected: boolean;
+  setWsConnected: (connected: boolean) => void;
 }
 
 export const useAppStore = create<AppStore>((set) => ({
@@ -43,6 +49,8 @@ export const useAppStore = create<AppStore>((set) => ({
   selectedLanguage: 'en',
   isLoading: false,
   darkMode: false,
+  runtimeLogs: [],
+  wsConnected: false,
   
   setCurrentJob: (job) => set({ currentJob: job }),
   
@@ -67,4 +75,10 @@ export const useAppStore = create<AppStore>((set) => ({
   setIsLoading: (loading) => set({ isLoading: loading }),
   
   setDarkMode: (dark) => set({ darkMode: dark }),
+  addRuntimeLog: (line) =>
+    set((state) => ({
+      runtimeLogs: [...state.runtimeLogs.slice(-199), line],
+    })),
+  clearRuntimeLogs: () => set({ runtimeLogs: [] }),
+  setWsConnected: (connected) => set({ wsConnected: connected }),
 }));

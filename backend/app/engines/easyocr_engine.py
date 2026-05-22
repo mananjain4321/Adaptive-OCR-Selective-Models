@@ -32,6 +32,11 @@ class EasyOCREngine(BaseOCREngine):
         """Initialize EasyOCR"""
         try:
             import easyocr
+            from PIL import Image
+
+            # EasyOCR versions that still access Image.ANTIALIAS need this alias on newer Pillow.
+            if not hasattr(Image, "ANTIALIAS") and hasattr(Image, "Resampling"):
+                Image.ANTIALIAS = Image.Resampling.LANCZOS  # type: ignore[attr-defined]
 
             cache_root = Path(
                 os.getenv("EASYOCR_MODULE_PATH")

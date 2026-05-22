@@ -8,10 +8,17 @@ pdfjs.GlobalWorkerOptions.workerSrc = `//cdnjs.cloudflare.com/ajax/libs/pdf.js/$
 interface PDFViewerProps {
   filePath: string;
   totalPages: number;
+  activePage?: number;
 }
 
-export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, totalPages }) => {
+export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, totalPages, activePage }) => {
   const [pageNumber, setPageNumber] = React.useState(1);
+
+  React.useEffect(() => {
+    if (activePage && activePage >= 1 && activePage <= totalPages) {
+      setPageNumber(activePage);
+    }
+  }, [activePage, totalPages]);
 
   const goToPreviousPage = () => setPageNumber((prev) => Math.max(1, prev - 1));
   const goToNextPage = () => setPageNumber((prev) => Math.min(totalPages, prev + 1));
@@ -19,7 +26,7 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, totalPages }) =>
   return (
     <div className="space-y-4">
       <div className="border border-gray-300 rounded-lg overflow-hidden bg-gray-50">
-        <div className="overflow-auto max-h-96 flex justify-center p-2">
+        <div className="overflow-auto h-[62vh] flex justify-center p-2">
           <Document file={filePath} loading={<p className="text-sm text-gray-600">Loading PDF...</p>}>
             <Page pageNumber={pageNumber} />
           </Document>

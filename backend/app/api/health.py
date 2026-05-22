@@ -4,6 +4,8 @@ Health and status endpoints
 import logging
 from fastapi import APIRouter, status
 from datetime import datetime
+from pathlib import Path
+import json
 from app.utils.gpu import gpu_manager
 from app.config import settings
 from app.schemas import HealthResponse, EngineInfo, OCREngineType
@@ -50,6 +52,7 @@ async def list_ocr_engines():
                 "initialized": info["initialized"],
                 "available": info.get("available", True),
                 "reason": info.get("reason", ""),
+                "runtime_status": info.get("runtime_status", "READY"),
                 "gpu_supported": info["gpu_supported"],
                 "supported_languages": info["supported_languages"],
                 "model_size_mb": info["model_size_mb"],
@@ -85,3 +88,21 @@ async def get_system_stats():
             "status": "error",
             "message": str(e),
         }
+
+
+@router.get("/runtime/health")
+async def runtime_health():
+    runtime_report = Path("./storage/models/runtime_validation.json")
+    report_data = {}
+    if runtime_report.exists():
+        try:
+            report_data = json.loads(runtime_report.read_text(encoding="utf-8"))
+        except Exception:
+            report_data = {}
+
+    return {
+        "status": "success",
+        "runtime_report_exists": runtime_report.exists(),
+        "runtime_report": report_data,
+        "engines": ocr_engine_manager.list_engines(),
+    }

@@ -9,6 +9,7 @@ from app.schemas import OCREngineType
 from app.engines import ocr_engine_manager
 from app.orchestrator import job_manager
 from app.models import ocr_repository
+from app.websocket import stream_manager
 import json
 from pathlib import Path
 
@@ -27,16 +28,6 @@ def _resolve_docx_export_path(job_id: str) -> Path | None:
         return preferred
     matches = sorted(export_dir.glob("*.docx"))
     return matches[0] if matches else None
-
-
-def _has_usable_text(results: dict) -> bool:
-    full_text = str(results.get("full_text", "")).strip()
-    if full_text:
-        return True
-    for page in results.get("pages", []):
-        if str(page.get("text", "")).strip():
-            return True
-    return False
 
 
 def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, export_format: str):
@@ -72,84 +63,82 @@ def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, e
     )
     job_manager.start_job(job_id)
     ocr_repository.update_document_status(job_id, "processing")
+    stream_manager.emit(
+        job_id,
+        "pdf_ready",
+        {
+            "engine": engine_key,
+            "language": language,
+            "total_pages": total_pages,
+        },
+    )
 
     def _progress_callback(current_page: int, total: int):
         job_manager.update_progress(job_id, current_page, total)
+        percent = int((current_page / total) * 100) if total else 0
+        stream_manager.emit(
+            job_id,
+            "page_progress",
+            {
+                "page": current_page,
+                "total_pages": total,
+                "progress_percent": percent,
+            },
+        )
+
+    def _page_callback(page_payload: dict):
+        page_event = page_payload.get("event")
+        page_number = int(page_payload.get("page_number", 0))
+        total = int(page_payload.get("total_pages", total_pages))
+        if page_event == "page_started":
+            stream_manager.emit(
+                job_id,
+                "page_started",
+                {"page": page_number, "total_pages": total},
+            )
+            return
+
+        stream_manager.emit(
+            job_id,
+            "page_text",
+            {
+                "page": page_number,
+                "text": page_payload.get("text", ""),
+                "confidence": float(page_payload.get("confidence", 0.0)),
+            },
+        )
+        stream_manager.emit(
+            job_id,
+            "page_complete",
+            {
+                "page": page_number,
+                "total_pages": total,
+                "confidence": float(page_payload.get("confidence", 0.0)),
+                "processing_time": float(page_payload.get("processing_time", 0.0)),
+            },
+        )
 
     logger.info(f"Starting extraction with {engine_key} for job {job_id}")
-
-    try:
-        if file_path_str.lower().endswith(".pdf"):
-            results = ocr_service.extract_from_pdf(
-                file_path_str,
-                engine_key,
-                language,
-                preprocess,
-                progress_callback=_progress_callback,
-            )
-        else:
-            results = ocr_service.extract_from_image(
-                file_path_str,
-                engine_key,
-                language,
-                preprocess,
-            )
-            job_manager.update_progress(job_id, 1, 1)
-    except Exception as primary_exc:
-        if engine_key == "tesseract" or ocr_engine_manager.get_engine("tesseract") is None:
-            raise
-        logger.warning(
-            "Primary engine '%s' failed for %s (%s). Falling back to tesseract.",
+    if file_path_str.lower().endswith(".pdf"):
+        results = ocr_service.extract_from_pdf(
+            file_path_str,
             engine_key,
-            job_id,
-            primary_exc,
+            language,
+            preprocess,
+            progress_callback=_progress_callback,
+            page_callback=_page_callback,
         )
-        if file_path_str.lower().endswith(".pdf"):
-            results = ocr_service.extract_from_pdf(
-                file_path_str,
-                "tesseract",
-                language,
-                preprocess,
-                progress_callback=_progress_callback,
-            )
-        else:
-            results = ocr_service.extract_from_image(
-                file_path_str,
-                "tesseract",
-                language,
-                preprocess,
-            )
-            job_manager.update_progress(job_id, 1, 1)
-        results["fallback_from"] = engine_key
-
-    if not _has_usable_text(results) and engine_key != "tesseract":
-        fallback_engine = ocr_engine_manager.get_engine("tesseract")
-        if fallback_engine is not None:
-            logger.warning(
-                "Primary engine '%s' returned empty text for %s. Falling back to tesseract.",
-                engine_key,
-                job_id,
-            )
-            if file_path_str.lower().endswith(".pdf"):
-                fallback_results = ocr_service.extract_from_pdf(
-                    file_path_str,
-                    "tesseract",
-                    language,
-                    preprocess,
-                    progress_callback=_progress_callback,
-                )
-            else:
-                fallback_results = ocr_service.extract_from_image(
-                    file_path_str,
-                    "tesseract",
-                    language,
-                    preprocess,
-                )
-                job_manager.update_progress(job_id, 1, 1)
-
-            if _has_usable_text(fallback_results):
-                fallback_results["fallback_from"] = engine_key
-                results = fallback_results
+    else:
+        stream_manager.emit(job_id, "page_started", {"page": 1, "total_pages": 1})
+        results = ocr_service.extract_from_image(
+            file_path_str,
+            engine_key,
+            language,
+            preprocess,
+        )
+        job_manager.update_progress(job_id, 1, 1)
+        stream_manager.emit(job_id, "page_text", {"page": 1, "text": results.get("text", ""), "confidence": float(results.get("confidence", 0.0))})
+        stream_manager.emit(job_id, "page_complete", {"page": 1, "total_pages": 1, "confidence": float(results.get("confidence", 0.0))})
 
     if export_format == "docx":
         docx_path = export_service.create_docx_from_extraction(
@@ -160,6 +149,7 @@ def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, e
         )
         results["export_path"] = docx_path
         results["download_url"] = f"/api/download/{job_id}/docx"
+        stream_manager.emit(job_id, "export_ready", {"download_url": results["download_url"]})
     elif export_format == "txt":
         results["export_path"] = f"/storage/uploads/{job_id}/extracted.txt"
 
@@ -179,6 +169,14 @@ def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, e
 
     job_manager.complete_job(job_id)
     ocr_repository.update_document_status(job_id, "completed")
+    stream_manager.emit(
+        job_id,
+        "ocr_complete",
+        {
+            "total_pages": int(results.get("total_pages", total_pages)),
+            "confidence": float(results.get("confidence_score", 0.0)),
+        },
+    )
     return results
 
 
@@ -191,6 +189,7 @@ def _run_extraction_background(job_id: str, engine: str, language: str, preproce
         if existing is not None:
             job_manager.fail_job(job_id, str(exc))
             ocr_repository.update_document_status(job_id, "failed")
+        stream_manager.emit(job_id, "ocr_failed", {"message": str(exc)})
 
 
 @router.post("/ocr/extract")
