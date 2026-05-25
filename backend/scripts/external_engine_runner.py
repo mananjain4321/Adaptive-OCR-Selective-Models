@@ -4,12 +4,13 @@ Run a single OCR extraction in a target Python environment.
 This script is executed by ExternalPythonOCREngine.
 """
 import argparse
+import importlib
 import json
 import os
 import sys
 import traceback
 from pathlib import Path
-from typing import Dict, Type
+from typing import Dict, Tuple
 
 # Ensure "app" package is importable when script is executed directly.
 ROOT = Path(__file__).resolve().parents[1]
@@ -27,6 +28,10 @@ os.environ.setdefault("HOME", str(_user_root))
 os.environ.setdefault("USERPROFILE", str(_user_root))
 os.environ.setdefault("LOCALAPPDATA", str(_user_root / "AppData" / "Local"))
 os.environ.setdefault("APPDATA", str(_user_root / "AppData" / "Roaming"))
+os.environ["HOME"] = str(_user_root)
+os.environ["USERPROFILE"] = str(_user_root)
+os.environ["LOCALAPPDATA"] = str(_user_root / "AppData" / "Local")
+os.environ["APPDATA"] = str(_user_root / "AppData" / "Roaming")
 os.environ.setdefault("PADDLE_PDX_CACHE_HOME", str(_cache_root / "paddlex"))
 os.environ.setdefault("PADDLE_HOME", str(_cache_root / "paddle"))
 os.environ.setdefault("EASYOCR_MODULE_PATH", str(_cache_root / "easyocr"))
@@ -36,36 +41,28 @@ os.environ.setdefault("HUGGINGFACE_HUB_CACHE", str(_cache_root / "huggingface" /
 os.environ.setdefault("TRANSFORMERS_CACHE", str(_cache_root / "huggingface" / "transformers"))
 os.environ.setdefault("TORCH_HOME", str(_cache_root / "torch"))
 os.environ.setdefault("MODEL_CACHE_DIR", str(_cache_root / "surya_models"))
+os.environ.setdefault("KERAS_OCR_CACHE_DIR", str(_cache_root / "keras_ocr"))
 
-from app.engines.base import BaseOCREngine
-from app.engines.paddleocr_engine import PaddleOCREngine
-from app.engines.tesseract_engine import TesseractOCREngine
-from app.engines.easyocr_engine import EasyOCREngine
-from app.engines.surya_engine import SuryaOCREngine
-from app.engines.trocr_engine import TrOCREngine
-from app.engines.doctr_engine import DocTREngine
-from app.engines.mmocr_engine import MMOCREngine
-from app.engines.rapidocr_engine import RapidOCREngine
-from app.engines.nougat_engine import NougatOCREngine
-from app.engines.kerasocr_engine import KerasOCREngine
-from app.engines.microsoft_ocr_engine import MicrosoftOCREngine
-from app.engines.google_vision_engine import GoogleVisionOCREngine
-
-
-ENGINE_CLASS_MAP: Dict[str, Type[BaseOCREngine]] = {
-    "paddleocr": PaddleOCREngine,
-    "tesseract": TesseractOCREngine,
-    "easyocr": EasyOCREngine,
-    "surya": SuryaOCREngine,
-    "trocr": TrOCREngine,
-    "doctr": DocTREngine,
-    "mmocr": MMOCREngine,
-    "rapidocr": RapidOCREngine,
-    "nougat": NougatOCREngine,
-    "kerasocr": KerasOCREngine,
-    "microsoft_ocr": MicrosoftOCREngine,
-    "google_vision": GoogleVisionOCREngine,
+ENGINE_CLASS_MAP: Dict[str, Tuple[str, str]] = {
+    "paddleocr": ("app.engines.paddleocr_engine", "PaddleOCREngine"),
+    "tesseract": ("app.engines.tesseract_engine", "TesseractOCREngine"),
+    "easyocr": ("app.engines.easyocr_engine", "EasyOCREngine"),
+    "surya": ("app.engines.surya_engine", "SuryaOCREngine"),
+    "trocr": ("app.engines.trocr_engine", "TrOCREngine"),
+    "doctr": ("app.engines.doctr_engine", "DocTREngine"),
+    "mmocr": ("app.engines.mmocr_engine", "MMOCREngine"),
+    "rapidocr": ("app.engines.rapidocr_engine", "RapidOCREngine"),
+    "nougat": ("app.engines.nougat_engine", "NougatOCREngine"),
+    "kerasocr": ("app.engines.kerasocr_engine", "KerasOCREngine"),
+    "microsoft_ocr": ("app.engines.microsoft_ocr_engine", "MicrosoftOCREngine"),
+    "google_vision": ("app.engines.google_vision_engine", "GoogleVisionOCREngine"),
 }
+
+
+def _load_engine_class(engine_key: str):
+    module_name, class_name = ENGINE_CLASS_MAP[engine_key]
+    module = importlib.import_module(module_name)
+    return getattr(module, class_name)
 
 
 def main() -> int:
@@ -84,7 +81,8 @@ def main() -> int:
     use_gpu = str(args.use_gpu).lower() in {"1", "true", "yes", "on"}
 
     try:
-        engine = ENGINE_CLASS_MAP[engine_key](use_gpu=use_gpu)
+        engine_cls = _load_engine_class(engine_key)
+        engine = engine_cls(use_gpu=use_gpu)
         if not engine.initialize():
             print(json.dumps({"ok": False, "error": f"Initialization failed for {engine_key}"}))
             return 1
