@@ -65,8 +65,8 @@ export const FileUploadZone: React.FC = () => {
       <motion.div
         className={`relative p-12 rounded-lg border-2 border-dashed transition-colors ${
           isDragging
-            ? 'border-blue-500 bg-blue-50'
-            : 'border-gray-300 bg-gray-50 hover:border-gray-400'
+            ? 'border-sky-400 bg-slate-900/80'
+            : 'border-slate-700 bg-slate-900/60 hover:border-slate-500'
         }`}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
@@ -85,7 +85,7 @@ export const FileUploadZone: React.FC = () => {
             <FileUploadAnimation />
           ) : (
             <svg
-              className="w-16 h-16 mx-auto text-gray-400 mb-4"
+              className="w-16 h-16 mx-auto text-slate-500 mb-4"
               fill="none"
               stroke="currentColor"
               viewBox="0 0 24 24"
@@ -99,22 +99,22 @@ export const FileUploadZone: React.FC = () => {
             </svg>
           )}
 
-          <h3 className="text-lg font-semibold text-gray-900 mb-2">
+          <h3 className="text-lg font-semibold text-slate-100 mb-2">
             Drag and drop your PDF or image here
           </h3>
-          <p className="text-sm text-gray-600 mb-4">
+          <p className="text-sm text-slate-400 mb-4">
             or click to browse from your computer
           </p>
 
           <button
             onClick={() => fileInputRef.current?.click()}
             disabled={isUploading}
-            className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
+            className="px-6 py-2 bg-sky-500 text-slate-950 rounded-lg hover:bg-sky-400 disabled:opacity-50"
           >
             {isUploading ? 'Uploading...' : 'Select File'}
           </button>
 
-          <p className="text-xs text-gray-500 mt-4">
+          <p className="text-xs text-slate-500 mt-4">
             Supported: PDF, PNG, JPG, JPEG, TIFF, BMP, WEBP (Max 500MB)
           </p>
         </div>

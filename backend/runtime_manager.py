@@ -41,8 +41,6 @@ ENGINE_DEPS: Dict[str, List[str]] = {
         "keras-ocr>=0.9.3",
         "requests",
     ],
-    "microsoft_ocr": ["requests"],
-    "google_vision": ["google-cloud-vision"],
 }
 
 
@@ -64,8 +62,6 @@ ENGINE_RUNTIME_SPECS = [
     RuntimeSpec("surya", ["3.12", "3.11"], heavy=True),
     RuntimeSpec("doctr", ["3.12", "3.11"], heavy=True),
     RuntimeSpec("kerasocr", ["3.11"], heavy=True),
-    RuntimeSpec("microsoft_ocr", ["3.12", "3.11"]),
-    RuntimeSpec("google_vision", ["3.12", "3.11"]),
 ]
 
 

@@ -28,8 +28,6 @@ MMOCREngine = _optional_import("mmocr_engine", "MMOCREngine")
 RapidOCREngine = _optional_import("rapidocr_engine", "RapidOCREngine")
 NougatOCREngine = _optional_import("nougat_engine", "NougatOCREngine")
 KerasOCREngine = _optional_import("kerasocr_engine", "KerasOCREngine")
-MicrosoftOCREngine = _optional_import("microsoft_ocr_engine", "MicrosoftOCREngine")
-GoogleVisionOCREngine = _optional_import("google_vision_engine", "GoogleVisionOCREngine")
 
 __all__ = [
     "BaseOCREngine",
@@ -48,8 +46,6 @@ for _name in [
     "RapidOCREngine",
     "NougatOCREngine",
     "KerasOCREngine",
-    "MicrosoftOCREngine",
-    "GoogleVisionOCREngine",
 ]:
     if globals().get(_name) is not None:
         __all__.append(_name)

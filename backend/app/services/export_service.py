@@ -5,16 +5,38 @@ import logging
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 from docx import Document
+from docx.document import Document as DocxDocument
 from docx.shared import Pt, RGBColor, Inches
 from docx.enum.text import WD_PARAGRAPH_ALIGNMENT
 from datetime import datetime
 import json
+import unicodedata
 
 logger = logging.getLogger(__name__)
 
 
 class DocxExportService:
     """Generate editable DOCX documents from OCR results"""
+
+    @staticmethod
+    def _normalize_text(value: Any) -> str:
+        text = str(value or "")
+        return unicodedata.normalize("NFC", text)
+
+    @staticmethod
+    def _contains_devanagari(text: str) -> bool:
+        for ch in text:
+            code = ord(ch)
+            if 0x0900 <= code <= 0x097F:
+                return True
+        return False
+
+    @staticmethod
+    def _add_text_with_script_font(doc: DocxDocument, text: str) -> None:
+        para = doc.add_paragraph()
+        run = para.add_run(text)
+        if DocxExportService._contains_devanagari(text):
+            run.font.name = "Nirmala UI"
     
     @staticmethod
     def create_docx_from_extraction(
@@ -22,7 +44,8 @@ class DocxExportService:
         job_id: str,
         include_metadata: bool = True,
         include_confidence: bool = True,
-        output_path: Optional[str] = None
+        output_path: Optional[str] = None,
+        text_mode: str = "output",
     ) -> str:
         """
         Create DOCX document from OCR extraction
@@ -70,8 +93,9 @@ class DocxExportService:
                 
                 cells = metadata_table.rows[4].cells
                 cells[0].text = 'Overall Confidence'
-                confidence = extracted_data.get('confidence_score', 0)
-                cells[1].text = f"{confidence * 100:.1f}%"
+                confidence = float(extracted_data.get('confidence_score', 0) or 0)
+                confidence_percent = confidence * 100.0 if confidence <= 1.0 else confidence
+                cells[1].text = f"{confidence_percent:.1f}%"
                 
                 cells = metadata_table.rows[5].cells
                 cells[0].text = 'Generated'
@@ -83,9 +107,20 @@ class DocxExportService:
             doc.add_heading('Extracted Text', level=1)
             
             # Add full text
-            full_text = extracted_data.get('full_text', '')
-            if full_text:
-                doc.add_paragraph(full_text)
+            use_translated = text_mode == "output"
+            full_text = DocxExportService._normalize_text(
+                extracted_data.get('output_full_text', extracted_data.get('full_text', ''))
+                if use_translated
+                else extracted_data.get('full_text', '')
+            )
+            if not full_text.strip():
+                page_texts = [
+                    DocxExportService._normalize_text(page.get("text", ""))
+                    for page in extracted_data.get("pages", [])
+                ]
+                full_text = "\n\n".join([t for t in page_texts if t.strip()])
+            if full_text.strip():
+                DocxExportService._add_text_with_script_font(doc, full_text)
             
             # Add per-page content if available
             if 'pages' in extracted_data and include_confidence:
@@ -93,33 +128,42 @@ class DocxExportService:
                 
                 for page_data in extracted_data['pages']:
                     page_num = page_data.get('page_number', 0)
-                    page_text = page_data.get('text', '')
-                    page_confidence = page_data.get('confidence', 0)
+                    page_text = DocxExportService._normalize_text(
+                        page_data.get('translated_text', page_data.get('text', ''))
+                        if use_translated
+                        else page_data.get('text', '')
+                    )
+                    page_confidence = float(page_data.get('confidence', 0) or 0)
                     
                     doc.add_heading(f'Page {page_num}', level=3)
                     
                     if include_confidence:
                         conf_para = doc.add_paragraph()
                         conf_para.add_run(f'Confidence: ').bold = True
-                        conf_para.add_run(f'{page_confidence * 100:.1f}%')
+                        page_conf_percent = page_confidence * 100.0 if page_confidence <= 1.0 else page_confidence
+                        conf_para.add_run(f'{page_conf_percent:.1f}%')
                     
-                    doc.add_paragraph(page_text)
+                    if page_text.strip():
+                        DocxExportService._add_text_with_script_font(doc, page_text)
             
             # Add confidence heatmap section if available
             if include_confidence and 'confidence_scores' in extracted_data:
                 doc.add_heading('Confidence Scores', level=2)
                 
                 scores = extracted_data['confidence_scores']
-                avg_conf = sum(scores) / len(scores) if scores else 0
+                avg_conf = sum(float(s or 0) for s in scores) / len(scores) if scores else 0
+                avg_conf_percent = avg_conf * 100.0 if avg_conf <= 1.0 else avg_conf
                 
                 p = doc.add_paragraph()
                 p.add_run('Average Confidence: ').bold = True
-                p.add_run(f'{avg_conf * 100:.1f}%')
+                p.add_run(f'{avg_conf_percent:.1f}%')
                 
                 if len(scores) <= 10:
                     for i, score in enumerate(scores, 1):
+                        score_val = float(score or 0)
+                        score_percent = score_val * 100.0 if score_val <= 1.0 else score_val
                         p = doc.add_paragraph(
-                            f'Page {i}: {score * 100:.1f}%',
+                            f'Page {i}: {score_percent:.1f}%',
                             style='List Bullet'
                         )
             

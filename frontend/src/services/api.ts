@@ -55,7 +55,8 @@ export const startExtraction = async (
   engine: string,
   language: string = 'en',
   preprocess: boolean = true,
-  exportFormat: string = 'json'
+  exportFormat: string = 'json',
+  outputLanguage?: string
 ) => {
   const response = await api.post('/extract/start', {
     document_id: documentId,
@@ -63,6 +64,7 @@ export const startExtraction = async (
     language,
     preprocess,
     export_format: exportFormat,
+    output_language: outputLanguage ?? "",
   });
   return response.data;
 };

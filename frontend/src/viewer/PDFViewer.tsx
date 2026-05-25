@@ -25,9 +25,9 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, totalPages, acti
 
   return (
     <div className="space-y-4">
-      <div className="border border-gray-300 rounded-lg overflow-hidden bg-gray-50">
+      <div className="border border-slate-800 rounded-lg overflow-hidden bg-slate-950/70">
         <div className="overflow-auto h-[62vh] flex justify-center p-2">
-          <Document file={filePath} loading={<p className="text-sm text-gray-600">Loading PDF...</p>}>
+          <Document file={filePath} loading={<p className="text-sm text-slate-400">Loading PDF...</p>}>
             <Page pageNumber={pageNumber} />
           </Document>
         </div>
@@ -37,19 +37,19 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, totalPages, acti
         <button
           onClick={goToPreviousPage}
           disabled={pageNumber === 1}
-          className="px-4 py-2 bg-gray-200 text-gray-900 rounded disabled:opacity-50"
+          className="px-4 py-2 bg-slate-800 text-slate-200 rounded disabled:opacity-50"
         >
           Previous
         </button>
 
-        <p className="text-sm text-gray-600">
+        <p className="text-sm text-slate-300">
           Page {pageNumber} of {totalPages}
         </p>
 
         <button
           onClick={goToNextPage}
           disabled={pageNumber === totalPages}
-          className="px-4 py-2 bg-gray-200 text-gray-900 rounded disabled:opacity-50"
+          className="px-4 py-2 bg-slate-800 text-slate-200 rounded disabled:opacity-50"
         >
           Next
         </button>

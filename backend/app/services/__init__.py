@@ -9,6 +9,7 @@ from .ocr_service import OCRExtractionService
 from .language_service import LanguageDetectionService
 from .render_service import PageRenderService
 from .confidence_service import ConfidenceService
+from .translation_service import TranslationService
 
 __all__ = [
     "FileUploadService",
@@ -19,4 +20,5 @@ __all__ = [
     "LanguageDetectionService",
     "PageRenderService",
     "ConfidenceService",
+    "TranslationService",
 ]

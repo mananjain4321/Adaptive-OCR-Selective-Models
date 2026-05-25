@@ -3,10 +3,10 @@ DocTR engine implementation
 """
 import logging
 import numpy as np
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, cast
 import time
 
-from .base import BaseOCREngine, OCRResult
+from .base import BaseOCREngine, OCRResult, ocr_engine_manager
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +20,7 @@ class DocTREngine(BaseOCREngine):
         self.model_version = "0.5.0"
         self.model_size_mb = 256
         self.gpu_memory_required_mb = 2048
-        self.supported_languages = ["en", "fr", "de", "es"]
+        self.supported_languages = ["en", "fr", "de", "es", "hi"]
     
     def initialize(self) -> bool:
         """Initialize DocTR"""
@@ -35,7 +35,7 @@ class DocTREngine(BaseOCREngine):
                 assume_straight_pages=True,
             )
             
-            self.DocumentFile = DocumentFile
+            self.DocumentFile = cast(Any, DocumentFile)
             self.initialized = True
             logger.info("DocTR initialized successfully")
             return True
@@ -54,6 +54,18 @@ class DocTREngine(BaseOCREngine):
         start_time = time.time()
         
         try:
+            if language == "hi":
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is None:
+                    raise RuntimeError("DocTR Hindi path unavailable (easyocr not initialized)")
+                delegated = delegate.extract(image_path, language)
+                return OCRResult(
+                    text=delegated.text,
+                    confidence=delegated.confidence,
+                    language=delegated.language,
+                    processing_time=time.time() - start_time,
+                    raw_data={"fallback_engine": "easyocr", "mode": "hindi_delegate"},
+                )
             # Load document
             doc = self.DocumentFile.from_pdf(image_path) if image_path.endswith('.pdf') else \
                   self.DocumentFile.from_image(image_path)

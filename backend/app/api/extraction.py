@@ -4,7 +4,7 @@ OCR extraction endpoints
 import logging
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from fastapi.responses import FileResponse
-from app.services import FileUploadService, OCRExtractionService, DocxExportService
+from app.services import FileUploadService, OCRExtractionService, DocxExportService, TranslationService
 from app.schemas import OCREngineType
 from app.engines import ocr_engine_manager
 from app.orchestrator import job_manager
@@ -19,10 +19,19 @@ logger = logging.getLogger(__name__)
 file_service = FileUploadService()
 ocr_service = OCRExtractionService()
 export_service = DocxExportService()
+translation_service = TranslationService()
 
 
-def _resolve_docx_export_path(job_id: str) -> Path | None:
+def _resolve_docx_export_path(job_id: str, variant: str = "default") -> Path | None:
     export_dir = Path(f"./storage/uploads/{job_id}/exports")
+    if variant == "original":
+        original = export_dir / "extracted_document_original.docx"
+        if original.exists():
+            return original
+    if variant == "translated":
+        translated = export_dir / "extracted_document_translated.docx"
+        if translated.exists():
+            return translated
     preferred = export_dir / "extracted_document.docx"
     if preferred.exists():
         return preferred
@@ -30,7 +39,14 @@ def _resolve_docx_export_path(job_id: str) -> Path | None:
     return matches[0] if matches else None
 
 
-def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, export_format: str):
+def _run_extraction(
+    job_id: str,
+    engine: str,
+    language: str,
+    preprocess: bool,
+    export_format: str,
+    output_language: str | None = None,
+):
     """Internal shared extraction runner used by multiple routes."""
     file_path = file_service.get_file_path(job_id)
     if file_path is None:
@@ -103,6 +119,18 @@ def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, e
                 {"page": page_number, "total_pages": total},
             )
             return
+        if page_event == "page_translation_complete":
+            stream_manager.emit(
+                job_id,
+                "page_translation_complete",
+                {
+                    "page": page_number,
+                    "total_pages": total,
+                    "text": page_payload.get("text", ""),
+                    "output_language": page_payload.get("output_language", language),
+                },
+            )
+            return
 
         stream_manager.emit(
             job_id,
@@ -146,23 +174,62 @@ def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, e
         stream_manager.emit(job_id, "page_text", {"page": 1, "text": results.get("text", ""), "confidence": float(results.get("confidence", 0.0))})
         stream_manager.emit(job_id, "page_complete", {"page": 1, "total_pages": 1, "confidence": float(results.get("confidence", 0.0))})
 
+    selected_output_language = (output_language or "").strip().lower()
+    if selected_output_language and selected_output_language != language:
+        results = translation_service.translate_extraction_results(
+            results,
+            selected_output_language,
+            page_callback=_page_callback,
+        )
+
+    if "output_full_text" not in results:
+        results["output_full_text"] = results.get("full_text", "")
+    if "output_language" not in results:
+        results["output_language"] = language
+
     if export_format == "docx":
         docx_path = export_service.create_docx_from_extraction(
             results,
             job_id,
             include_metadata=True,
-            include_confidence=True
+            include_confidence=True,
+            text_mode="output",
         )
         results["export_path"] = docx_path
         results["download_url"] = f"/api/download/{job_id}/docx"
+        results["download_urls"] = {"default": results["download_url"]}
+
+        if selected_output_language and selected_output_language != language and results.get("translation_status") == "completed":
+            export_dir = Path(f"./storage/uploads/{job_id}/exports")
+            export_dir.mkdir(parents=True, exist_ok=True)
+            original_path = export_service.create_docx_from_extraction(
+                results,
+                job_id,
+                include_metadata=True,
+                include_confidence=True,
+                output_path=str(export_dir / "extracted_document_original.docx"),
+                text_mode="original",
+            )
+            translated_path = export_service.create_docx_from_extraction(
+                results,
+                job_id,
+                include_metadata=True,
+                include_confidence=True,
+                output_path=str(export_dir / "extracted_document_translated.docx"),
+                text_mode="output",
+            )
+            results["original_export_path"] = original_path
+            results["translated_export_path"] = translated_path
+            results["download_urls"]["original"] = f"/api/download/{job_id}/docx/original"
+            results["download_urls"]["translated"] = f"/api/download/{job_id}/docx/translated"
         stream_manager.emit(job_id, "export_ready", {"download_url": results["download_url"]})
     elif export_format == "txt":
         results["export_path"] = f"/storage/uploads/{job_id}/extracted.txt"
 
     results_path = Path(f"./storage/uploads/{job_id}/extraction_results.json")
     results_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(results_path, 'w') as f:
-        json.dump(results, f, indent=2)
+    with open(results_path, 'w', encoding="utf-8") as f:
+        json.dump(results, f, indent=2, ensure_ascii=False)
 
     for page in results.get("pages", []):
         ocr_repository.save_page_result(
@@ -186,9 +253,16 @@ def _run_extraction(job_id: str, engine: str, language: str, preprocess: bool, e
     return results
 
 
-def _run_extraction_background(job_id: str, engine: str, language: str, preprocess: bool, export_format: str):
+def _run_extraction_background(
+    job_id: str,
+    engine: str,
+    language: str,
+    preprocess: bool,
+    export_format: str,
+    output_language: str | None = None,
+):
     try:
-        _run_extraction(job_id, engine, language, preprocess, export_format)
+        _run_extraction(job_id, engine, language, preprocess, export_format, output_language)
     except Exception as exc:
         logger.error(f"Background extraction failed for {job_id}: {exc}")
         existing = job_manager.get_job(job_id)
@@ -204,7 +278,8 @@ async def extract_text(
     engine: str,
     language: str = "en",
     preprocess: bool = True,
-    export_format: str = "json"
+    export_format: str = "json",
+    output_language: str | None = None
 ):
     """
     Extract text from uploaded file using specified engine
@@ -220,7 +295,7 @@ async def extract_text(
         Extraction results
     """
     try:
-        results = _run_extraction(job_id, engine, language, preprocess, export_format)
+        results = _run_extraction(job_id, engine, language, preprocess, export_format, output_language)
         
         return {
             "status": "success",
@@ -252,7 +327,8 @@ async def extract_text_runtime(payload: dict):
         if not document_id:
             raise HTTPException(status_code=400, detail="document_id is required")
 
-        results = _run_extraction(document_id, engine, language, True, "json")
+        output_language = payload.get("output_language")
+        results = _run_extraction(document_id, engine, language, True, "json", output_language)
         return {"status": "success", "results": results}
     except HTTPException:
         raise
@@ -271,6 +347,7 @@ async def start_extraction_runtime(payload: dict, background_tasks: BackgroundTa
     language = payload.get("language", "en")
     preprocess = bool(payload.get("preprocess", True))
     export_format = str(payload.get("export_format", "json"))
+    output_language = payload.get("output_language")
 
     if not document_id:
         raise HTTPException(status_code=400, detail="document_id is required")
@@ -312,6 +389,7 @@ async def start_extraction_runtime(payload: dict, background_tasks: BackgroundTa
         language,
         preprocess,
         export_format,
+        output_language,
     )
     return {
         "status": "accepted",
@@ -377,7 +455,7 @@ async def export_to_docx(
         if not results_path.exists():
             raise HTTPException(status_code=404, detail="Extraction results not found")
         
-        with open(results_path, 'r') as f:
+        with open(results_path, 'r', encoding="utf-8") as f:
             results = json.load(f)
         
         # Export
@@ -410,13 +488,29 @@ async def export_to_docx_by_document_id(document_id: str):
 @router.get("/download/{job_id}/docx")
 async def download_docx(job_id: str):
     """Download generated DOCX for a job."""
-    docx_path = _resolve_docx_export_path(job_id)
+    docx_path = _resolve_docx_export_path(job_id, "default")
     if docx_path is None or not docx_path.exists():
         raise HTTPException(status_code=404, detail="DOCX not found. Run export first.")
     return FileResponse(
         path=str(docx_path),
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         filename=f"{job_id}.docx",
+    )
+
+
+@router.get("/download/{job_id}/docx/{variant}")
+async def download_docx_variant(job_id: str, variant: str):
+    """Download specific DOCX variant: original|translated."""
+    normalized = variant.strip().lower()
+    if normalized not in {"original", "translated"}:
+        raise HTTPException(status_code=400, detail="variant must be original or translated")
+    docx_path = _resolve_docx_export_path(job_id, normalized)
+    if docx_path is None or not docx_path.exists():
+        raise HTTPException(status_code=404, detail=f"DOCX variant '{normalized}' not found")
+    return FileResponse(
+        path=str(docx_path),
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        filename=f"{job_id}_{normalized}.docx",
     )
 
 

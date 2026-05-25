@@ -54,8 +54,6 @@ ENGINE_CLASS_MAP: Dict[str, Tuple[str, str]] = {
     "rapidocr": ("app.engines.rapidocr_engine", "RapidOCREngine"),
     "nougat": ("app.engines.nougat_engine", "NougatOCREngine"),
     "kerasocr": ("app.engines.kerasocr_engine", "KerasOCREngine"),
-    "microsoft_ocr": ("app.engines.microsoft_ocr_engine", "MicrosoftOCREngine"),
-    "google_vision": ("app.engines.google_vision_engine", "GoogleVisionOCREngine"),
 }
 
 

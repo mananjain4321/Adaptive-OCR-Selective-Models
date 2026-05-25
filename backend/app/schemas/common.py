@@ -19,8 +19,6 @@ class OCREngineType(str, Enum):
     RAPIDOCR = "rapidocr"
     NOUGAT = "nougat"
     KERASOCR = "kerasocr"
-    MICROSOFT_OCR = "microsoft_ocr"
-    GOOGLE_VISION = "google_vision"
 
 
 class FileUploadResponse(BaseModel):

@@ -71,38 +71,38 @@ export const BenchmarkPanel: React.FC<BenchmarkProps> = ({ jobId, totalPages }) 
 
   return (
     <motion.div
-      className="space-y-6 p-6 bg-white rounded-lg border border-gray-200"
+      className="space-y-6 rounded-md border border-slate-800 bg-slate-900/70 p-6"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
     >
-      <h3 className="text-lg font-semibold text-gray-900">OCR Engine Benchmark</h3>
+      <h3 className="text-lg font-semibold text-slate-100">OCR Engine Benchmark</h3>
 
       {systemStats && (
-        <div className="grid grid-cols-4 gap-4 p-4 bg-gray-50 rounded">
+        <div className="grid grid-cols-2 gap-4 rounded border border-slate-800 bg-slate-950 p-4 md:grid-cols-4">
           <div>
-            <p className="text-xs text-gray-600">CPU</p>
-            <p className="text-lg font-bold">{systemStats.cpu_percent?.toFixed(1)}%</p>
+            <p className="text-xs text-slate-400">CPU</p>
+            <p className="text-lg font-bold text-slate-100">{systemStats.cpu_percent?.toFixed(1)}%</p>
           </div>
           <div>
-            <p className="text-xs text-gray-600">Memory</p>
-            <p className="text-lg font-bold">{systemStats.memory_percent?.toFixed(1)}%</p>
+            <p className="text-xs text-slate-400">Memory</p>
+            <p className="text-lg font-bold text-slate-100">{systemStats.memory_percent?.toFixed(1)}%</p>
           </div>
           <div>
-            <p className="text-xs text-gray-600">GPU</p>
-            <p className="text-lg font-bold">
+            <p className="text-xs text-slate-400">GPU</p>
+            <p className="text-lg font-bold text-slate-100">
               {systemStats.gpu_available ? `${systemStats.gpu_utilization_percent?.toFixed(1)}%` : 'N/A'}
             </p>
           </div>
           <div>
-            <p className="text-xs text-gray-600">Documents</p>
-            <p className="text-lg font-bold">{totalPages}</p>
+            <p className="text-xs text-slate-400">Documents</p>
+            <p className="text-lg font-bold text-slate-100">{totalPages}</p>
           </div>
         </div>
       )}
 
       {/* Engine Selection */}
       <div>
-        <label className="block text-sm font-semibold text-gray-900 mb-3">
+        <label className="mb-3 block text-sm font-semibold text-slate-200">
           Select Engines to Benchmark
         </label>
         <div className="grid grid-cols-2 gap-2">
@@ -110,12 +110,12 @@ export const BenchmarkPanel: React.FC<BenchmarkProps> = ({ jobId, totalPages }) 
             <motion.button
               key={engine}
               onClick={() => handleSelectEngine(engine)}
-              className={`p-3 rounded border-2 transition-all ${
+              className={`p-3 rounded-md border transition-all ${
                 selectedEngines.includes(engine)
-                  ? 'border-blue-500 bg-blue-50'
-                  : 'border-gray-200 bg-white hover:border-gray-300'
+                  ? 'border-cyan-400 bg-slate-900'
+                  : 'border-slate-700 bg-slate-950 hover:border-slate-500'
               }`}
-              whileHover={{ scale: 1.02 }}
+              whileHover={{ y: -2, scale: 1.01 }}
             >
               <input
                 type="checkbox"
@@ -123,7 +123,7 @@ export const BenchmarkPanel: React.FC<BenchmarkProps> = ({ jobId, totalPages }) 
                 onChange={() => {}}
                 className="mr-2"
               />
-              {engine.toUpperCase()}
+              <span className="text-slate-200">{engine.toUpperCase()}</span>
             </motion.button>
           ))}
         </div>
@@ -133,7 +133,7 @@ export const BenchmarkPanel: React.FC<BenchmarkProps> = ({ jobId, totalPages }) 
       <button
         onClick={handleStartBenchmark}
         disabled={selectedEngines.length === 0 || isRunning}
-        className="w-full py-2 bg-gradient-to-r from-purple-600 to-pink-600 text-white rounded-lg hover:shadow-lg disabled:opacity-50 transition-all"
+        className="w-full rounded-md bg-gradient-to-r from-cyan-500 to-blue-500 py-2 text-slate-950 transition-all hover:shadow-lg disabled:opacity-50"
       >
         {isRunning ? 'Benchmarking...' : 'Start Benchmark'}
       </button>

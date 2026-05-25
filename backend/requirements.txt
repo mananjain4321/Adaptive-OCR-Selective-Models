@@ -48,7 +48,6 @@ pytorch-lightning>=2.4.0
 surya-ocr>=0.14.0
 keras-ocr>=0.9.3
 tensorflow>=2.18.0; python_version < "3.13"
-google-cloud-vision>=3.10.2
 
 # Document Export
 python-docx==0.8.11; python_version < "3.14"
@@ -67,6 +66,7 @@ psutil==5.9.6
 python-dotenv==1.0.0
 pyyaml==6.0.1; python_version < "3.14"
 pyyaml==6.0.2; python_version >= "3.14"
+deep-translator>=1.11.4
 
 # Logging
 python-json-logger==2.0.7

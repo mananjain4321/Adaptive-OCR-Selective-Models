@@ -10,10 +10,8 @@ from app.config import settings
 from app.engines import (
     DocTREngine,
     EasyOCREngine,
-    GoogleVisionOCREngine,
     KerasOCREngine,
     MMOCREngine,
-    MicrosoftOCREngine,
     NougatOCREngine,
     PaddleOCREngine,
     RapidOCREngine,
@@ -76,16 +74,6 @@ ENGINE_RUNTIME_REQUIREMENTS = {
     },
     "kerasocr": {
         "modules": ["keras_ocr", "tensorflow", "cv2", "numpy"],
-        "commands": [],
-        "python_min": (3, 10),
-    },
-    "microsoft_ocr": {
-        "modules": ["requests"],
-        "commands": [],
-        "python_min": (3, 10),
-    },
-    "google_vision": {
-        "modules": ["google.cloud.vision", "numpy"],
         "commands": [],
         "python_min": (3, 10),
     },
@@ -175,8 +163,6 @@ def _engine_runtime_status(engine_name: str, reason: str) -> str:
         return "INCOMPATIBLE_PYTHON"
     if "missing python modules" in lowered or "missing system commands" in lowered:
         return "INSTALLING"
-    if engine_name in {"microsoft_ocr", "google_vision"} and "missing" in lowered:
-        return "FAILED"
     return "FAILED"
 
 
@@ -192,8 +178,6 @@ def initialize_engines():
         ("surya", SuryaOCREngine),
         ("doctr", DocTREngine),
         ("kerasocr", KerasOCREngine),
-        ("microsoft_ocr", MicrosoftOCREngine),
-        ("google_vision", GoogleVisionOCREngine),
     ]
 
     external_engine_map = _parse_external_engine_map()
@@ -246,35 +230,6 @@ def initialize_engines():
                     model_size_mb=meta.model_size_mb,
                 )
                 continue
-
-            if engine_name == "microsoft_ocr":
-                endpoint = os.getenv("AZURE_OCR_ENDPOINT", "").strip()
-                key = os.getenv("AZURE_OCR_KEY", "").strip()
-                if not endpoint or not key:
-                    ocr_engine_manager.register_unavailable_engine(
-                        engine_name,
-                        meta.engine_name,
-                        "missing AZURE_OCR_ENDPOINT/AZURE_OCR_KEY",
-                        runtime_status="FAILED",
-                        gpu_supported=meta.use_gpu,
-                        supported_languages=meta.supported_languages,
-                        model_size_mb=meta.model_size_mb,
-                    )
-                    continue
-
-            if engine_name == "google_vision":
-                creds = os.getenv("GOOGLE_APPLICATION_CREDENTIALS", "").strip()
-                if creds and not Path(creds).exists():
-                    ocr_engine_manager.register_unavailable_engine(
-                        engine_name,
-                        meta.engine_name,
-                        f"google credentials file not found: {creds}",
-                        runtime_status="FAILED",
-                        gpu_supported=meta.use_gpu,
-                        supported_languages=meta.supported_languages,
-                        model_size_mb=meta.model_size_mb,
-                    )
-                    continue
 
             ocr_engine_manager.register_engine(engine_name, meta)
             logger.info(f"Registered engine: {engine_name}")

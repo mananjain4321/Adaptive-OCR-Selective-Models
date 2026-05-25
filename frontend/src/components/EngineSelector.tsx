@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { getOCREngines } from '../services/api';
 import { useAppStore } from '../store/appStore';
+import { GlassSkeleton } from './GlassSkeleton';
 
 interface Engine {
   name: string;
@@ -52,18 +53,24 @@ export const EngineSelector: React.FC = () => {
   }, [setSelectedEngine]);
 
   if (loading) {
-    return <div className="text-center text-gray-500">Loading engines...</div>;
+    return (
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+        <GlassSkeleton className="h-28" />
+        <GlassSkeleton className="h-28" />
+        <GlassSkeleton className="h-28" />
+      </div>
+    );
   }
 
   const statusColor = (status: Engine['runtime_status']) => {
-    if (status === 'READY') return 'text-green-700';
-    if (status === 'LOADING' || status === 'INSTALLING') return 'text-amber-700';
-    return 'text-red-700';
+    if (status === 'READY') return 'text-emerald-400';
+    if (status === 'LOADING' || status === 'INSTALLING') return 'text-amber-400';
+    return 'text-rose-400';
   };
 
   return (
     <div className="space-y-4">
-      <h3 className="text-lg font-semibold text-gray-900">Select OCR Engine</h3>
+      <h3 className="text-lg font-semibold text-slate-100">Select OCR Engine</h3>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {engines.map((engine) => (
@@ -71,27 +78,27 @@ export const EngineSelector: React.FC = () => {
             key={engine.name}
             onClick={() => engine.available && setSelectedEngine(engine.name)}
             disabled={!engine.available}
-            className={`p-4 rounded-lg border-2 transition-all ${
+            className={`p-4 rounded-md border transition-all duration-300 ${
               selectedEngine === engine.name
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-200 bg-white hover:border-gray-300'
+                ? 'border-cyan-400 bg-slate-900 shadow-[0_0_0_1px_rgba(34,211,238,0.15),0_12px_34px_rgba(14,116,144,0.35)]'
+                : 'border-slate-700 bg-slate-950/70 hover:border-slate-500 hover:shadow-[0_12px_30px_rgba(15,23,42,0.6)]'
             } ${!engine.available ? 'opacity-60 cursor-not-allowed' : ''}`}
-            whileHover={engine.available ? { scale: 1.02 } : undefined}
-            whileTap={engine.available ? { scale: 0.98 } : undefined}
+            whileHover={engine.available ? { y: -3, scale: 1.01 } : undefined}
+            whileTap={engine.available ? { scale: 0.99 } : undefined}
           >
             <div className="text-left">
-              <h4 className="font-semibold text-gray-900">{engine.display_name}</h4>
+              <h4 className="font-semibold text-slate-100">{engine.display_name}</h4>
               <p className={`text-xs mt-1 font-medium ${statusColor(engine.runtime_status)}`}>
                 {engine.runtime_status}
               </p>
               {!engine.available && engine.reason && (
-                <p className="text-xs text-red-600 mt-1">{engine.reason}</p>
+                <p className="text-xs text-rose-400 mt-1">{engine.reason}</p>
               )}
-              <p className="text-xs text-gray-600">Model: {engine.model_size_mb}MB</p>
+              <p className="text-xs text-slate-400">Model: {engine.model_size_mb}MB</p>
               {engine.gpu_supported && (
-                <p className="text-xs text-green-600 mt-1">GPU Supported</p>
+                <p className="text-xs text-emerald-400 mt-1">GPU Supported</p>
               )}
-              <p className="text-xs text-gray-600 mt-2">
+              <p className="text-xs text-slate-400 mt-2">
                 Languages: {engine.supported_languages.slice(0, 3).join(', ')}...
               </p>
             </div>

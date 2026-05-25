@@ -16,7 +16,7 @@
 ## 🚀 Features
 
 ### Core Capabilities
-- ✅ **12+ OCR Engines**: PaddleOCR, Tesseract, EasyOCR, Surya, TrOCR, DocTR, MMOCR, RapidOCR, Nougat, KerasOCR, Microsoft OCR, Google Vision
+- ✅ **10+ OCR Engines**: PaddleOCR, Tesseract, EasyOCR, Surya, TrOCR, DocTR, MMOCR, RapidOCR, Nougat, KerasOCR
 - ⚡ **GPU Acceleration**: CUDA support with automatic GPU detection and optimization
 - 🎯 **Multi-language Support**: English, Hindi, Arabic, Urdu, Chinese, Japanese, Korean, Russian, German, French, Spanish
 - 📊 **Real-time Progress**: Live extraction metrics with confidence scores and processing time

@@ -39,9 +39,7 @@ class Settings(BaseSettings):
         "mmocr",
         "rapidocr",
         "nougat",
-        "kerasocr",
-        "microsoft_ocr",
-        "google_vision"
+        "kerasocr"
     ]
     OCR_ENGINE_PYTHON_EXECUTABLES: dict[str, str] = {}
     

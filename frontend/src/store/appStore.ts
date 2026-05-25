@@ -14,6 +14,11 @@ interface OCRJob {
   extractedText: string;
   confidence: number;
   pageTexts?: Record<number, string>;
+  downloadUrls?: {
+    default?: string;
+    original?: string;
+    translated?: string;
+  };
 }
 
 interface AppStore {

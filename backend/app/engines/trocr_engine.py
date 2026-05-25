@@ -8,7 +8,7 @@ import time
 import cv2
 from PIL import Image
 
-from .base import BaseOCREngine, OCRResult
+from .base import BaseOCREngine, OCRResult, ocr_engine_manager
 
 logger = logging.getLogger(__name__)
 
@@ -22,7 +22,7 @@ class TrOCREngine(BaseOCREngine):
         self.model_version = "1.0.0"
         self.model_size_mb = 1024
         self.gpu_memory_required_mb = 4096
-        self.supported_languages = ["en", "ja", "zh", "ko"]
+        self.supported_languages = ["en", "ja", "zh", "ko", "hi"]
     
     def initialize(self) -> bool:
         """Initialize TrOCR"""
@@ -55,6 +55,18 @@ class TrOCREngine(BaseOCREngine):
         start_time = time.time()
         
         try:
+            if language == "hi":
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is None:
+                    raise RuntimeError("TrOCR Hindi path unavailable (easyocr not initialized)")
+                delegated = delegate.extract(image_path, language)
+                return OCRResult(
+                    text=delegated.text,
+                    confidence=delegated.confidence,
+                    language=delegated.language,
+                    processing_time=time.time() - start_time,
+                    raw_data={"fallback_engine": "easyocr", "mode": "hindi_delegate"},
+                )
             import torch
             
             # Read and preprocess image

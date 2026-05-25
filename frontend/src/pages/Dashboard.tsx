@@ -6,9 +6,14 @@ import { EngineSelector } from '../components/EngineSelector';
 import { ExtractionProgress } from '../components/ExtractionProgress';
 import { ExtractionResult } from '../components/ExtractionResult';
 import { PDFViewer } from '../viewer/PDFViewer';
+import { NeuralBackground } from '../components/NeuralBackground';
+import { StatusTimeline } from '../components/StatusTimeline';
+import { ConfidenceAnalytics } from '../components/ConfidenceAnalytics';
+import { GlassSkeleton } from '../components/GlassSkeleton';
 import { useAppStore } from '../store/appStore';
 import { startExtraction, getExtractionResults, exportToDocx } from '../services/api';
 import { connectOCRWebSocket, OCRStreamEvent } from '../services/websocket';
+import { FileText, Languages, Play, Activity, Sparkles } from 'lucide-react';
 
 export const Dashboard: React.FC = () => {
   const currentJob = useAppStore((state) => state.currentJob);
@@ -16,6 +21,7 @@ export const Dashboard: React.FC = () => {
   const selectedEngine = useAppStore((state) => state.selectedEngine);
   const selectedLanguage = useAppStore((state) => state.selectedLanguage);
   const setSelectedLanguage = useAppStore((state) => state.setSelectedLanguage);
+  const [outputLanguage, setOutputLanguage] = React.useState('');
   const setIsLoading = useAppStore((state) => state.setIsLoading);
   const runtimeLogs = useAppStore((state) => state.runtimeLogs);
   const addRuntimeLog = useAppStore((state) => state.addRuntimeLog);
@@ -73,6 +79,21 @@ export const Dashboard: React.FC = () => {
             confidence: typeof event.confidence === 'number' ? event.confidence : latestJob.confidence,
           });
         }
+        if (event.event === 'page_translation_complete') {
+          const latestJob = useAppStore.getState().currentJob;
+          if (!latestJob || latestJob.id !== jobId) return;
+          const page = event.page || 0;
+          const existing = latestJob.pageTexts || {};
+          const pageTexts = { ...existing, [page]: event.text || '' };
+          const fullText = Object.keys(pageTexts)
+            .map((k) => Number(k))
+            .sort((a, b) => a - b)
+            .map((k) => pageTexts[k])
+            .filter(Boolean)
+            .join('\n\n');
+          updateJob(jobId, { pageTexts, extractedText: fullText });
+          addRuntimeLog(`[page_translated] page ${event.page}/${event.total_pages} -> ${event.output_language || outputLanguage}`);
+        }
         if (event.event === 'page_complete') {
           addRuntimeLog(`[page_complete] page ${event.page} confidence ${(event.confidence || 0) * 100}%`);
         }
@@ -92,8 +113,9 @@ export const Dashboard: React.FC = () => {
             .then((res) => {
               const results = res.results;
               updateJob(jobId, {
-                extractedText: results.full_text || '',
+                extractedText: results.output_full_text || results.translated_full_text || results.full_text || '',
                 confidence: results.confidence_score || 0,
+                downloadUrls: results.download_urls || { default: `/api/download/${jobId}/docx` },
               });
             })
             .catch(() => null);
@@ -134,9 +156,17 @@ export const Dashboard: React.FC = () => {
         extractedText: '',
         confidence: 0,
         pageTexts: {},
+        downloadUrls: {},
       });
 
-      const response = await startExtraction(currentJob.id, selectedEngine, selectedLanguage, true, 'docx');
+      const response = await startExtraction(
+        currentJob.id,
+        selectedEngine,
+        selectedLanguage,
+        true,
+        'docx',
+        outputLanguage
+      );
       if (response.status !== 'accepted') {
         throw new Error('Extraction was not accepted');
       }
@@ -168,19 +198,46 @@ export const Dashboard: React.FC = () => {
     }
   };
 
+  const handleExportOriginal = () => {
+    if (!currentJob?.id) return;
+    window.location.href = `/api/download/${currentJob.id}/docx/original`;
+    addRuntimeLog('[export] original docx download started');
+  };
+
+  const handleExportTranslated = () => {
+    if (!currentJob?.id) return;
+    window.location.href = `/api/download/${currentJob.id}/docx/translated`;
+    addRuntimeLog('[export] translated docx download started');
+  };
+
   return (
-    <div className="min-h-screen bg-slate-50">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto max-w-[1440px] px-4 py-4">
-          <h1 className="text-xl font-semibold text-slate-900">OCR Workspace</h1>
+    <div className="relative min-h-screen overflow-hidden bg-slate-950">
+      <NeuralBackground />
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(30,41,59,0.55),_rgba(2,6,23,0.96))]" />
+      <header className="relative border-b border-slate-800/70 bg-slate-900/70 backdrop-blur">
+        <div className="mx-auto flex max-w-[1500px] items-center justify-between px-4 py-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-5 w-5 text-cyan-300" />
+            <h1 className="text-xl font-semibold tracking-tight text-slate-100">OCR Workspace</h1>
+          </div>
+          <div className="flex items-center gap-2 rounded-md border border-slate-700 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-300">
+            <Activity className="h-3.5 w-3.5 text-emerald-400" />
+            <span>{wsConnected ? 'Realtime Connected' : 'Reconnecting'}</span>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-[1440px] px-4 py-4">
+      <main className="relative mx-auto max-w-[1500px] px-4 py-4">
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-10">
           <section className="lg:col-span-7">
-            <div className="h-[72vh] rounded-md border border-slate-200 bg-white p-3">
+            <div className="h-[72vh] rounded-md border border-slate-800 bg-slate-900/70 p-3 shadow-2xl shadow-slate-950/70 backdrop-blur">
               {!currentJob && <FileUploadZone />}
+              {!currentJob && (
+                <div className="mt-3 grid grid-cols-2 gap-3">
+                  <GlassSkeleton className="h-20" />
+                  <GlassSkeleton className="h-20" />
+                </div>
+              )}
               {currentJob && currentJob.totalPages > 0 && (
                 <PDFViewer
                   filePath={currentJob.fileUrl}
@@ -196,35 +253,70 @@ export const Dashboard: React.FC = () => {
 
           <section className="lg:col-span-3 space-y-4">
             {currentJob && (
-              <div className="rounded-md border border-slate-200 bg-white p-4">
-                <p className="text-xs text-slate-500">{currentJob.fileName}</p>
-                <p className="text-sm text-slate-700 mt-1">Pages: {currentJob.totalPages}</p>
-                <label className="block text-sm font-medium mt-3 mb-1" htmlFor="language-select">
-                  Language
+              <div className="rounded-md border border-slate-800 bg-slate-900/70 p-4 backdrop-blur">
+                <div className="mb-3 flex items-start gap-2">
+                  <FileText className="mt-0.5 h-4 w-4 text-sky-400" />
+                  <div>
+                    <p className="line-clamp-1 text-xs text-slate-400">{currentJob.fileName}</p>
+                    <p className="mt-1 text-sm text-slate-200">Pages: {currentJob.totalPages}</p>
+                  </div>
+                </div>
+                <label className="mb-1 block text-sm font-medium text-slate-200" htmlFor="language-select">
+                  OCR Language
                 </label>
-                <select
-                  id="language-select"
-                  value={selectedLanguage}
-                  onChange={(e) => setSelectedLanguage(e.target.value)}
-                  className="w-full rounded border border-slate-300 px-2 py-2 text-sm"
-                >
-                  <option value="en">English</option>
-                  <option value="hi">Hindi</option>
-                </select>
+                <div className="relative">
+                  <Languages className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+                  <select
+                    id="language-select"
+                    value={selectedLanguage}
+                    onChange={(e) => setSelectedLanguage(e.target.value)}
+                    className="w-full rounded-md border border-slate-700 bg-slate-950 px-9 py-2 text-sm text-slate-100 outline-none ring-sky-500 focus:ring-1"
+                  >
+                    <option value="en">English</option>
+                    <option value="hi">Hindi</option>
+                  </select>
+                </div>
+                <label className="mb-1 mt-3 block text-sm font-medium text-slate-200" htmlFor="output-language-select">
+                  Output Language
+                </label>
+                <div className="relative">
+                  <Languages className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
+                  <select
+                    id="output-language-select"
+                    value={outputLanguage}
+                    onChange={(e) => setOutputLanguage(e.target.value)}
+                    className="w-full rounded-md border border-slate-700 bg-slate-950 px-9 py-2 text-sm text-slate-100 outline-none ring-sky-500 focus:ring-1"
+                  >
+                    <option value="">None (Original OCR)</option>
+                    <option value="en">English</option>
+                    <option value="hi">Hindi</option>
+                    <option value="mr">Marathi</option>
+                    <option value="gu">Gujarati</option>
+                    <option value="ta">Tamil</option>
+                    <option value="te">Telugu</option>
+                    <option value="kn">Kannada</option>
+                    <option value="ml">Malayalam</option>
+                    <option value="pa">Punjabi</option>
+                    <option value="bn">Bengali</option>
+                  </select>
+                </div>
               </div>
             )}
 
             {currentJob && (
-              <div className="rounded-md border border-slate-200 bg-white p-4">
+              <div className="rounded-md border border-slate-800 bg-slate-900/70 p-4 backdrop-blur">
                 <EngineSelector />
               </div>
             )}
 
+            {currentJob && <StatusTimeline status={currentJob.extractionStatus} />}
+
             {currentJob && currentJob.extractionStatus === 'idle' && (
               <button
                 onClick={handleStartExtraction}
-                className="w-full rounded bg-blue-600 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-md bg-sky-500 py-2.5 text-sm font-medium text-slate-950 transition hover:bg-sky-400"
               >
+                <Play className="h-4 w-4" />
                 Start OCR
               </button>
             )}
@@ -240,26 +332,31 @@ export const Dashboard: React.FC = () => {
             )}
 
             {currentJob && currentJob.extractionStatus === 'completed' && (
-              <ExtractionResult
-                text={currentJob.extractedText}
-                confidence={currentJob.confidence}
-                engine={selectedEngine || 'unknown'}
-                processingTime={0}
-                onExport={handleExport}
-              />
+              <>
+                <ConfidenceAnalytics pageTexts={currentJob.pageTexts} confidence={currentJob.confidence} />
+                <ExtractionResult
+                  text={currentJob.extractedText}
+                  confidence={currentJob.confidence}
+                  engine={selectedEngine || 'unknown'}
+                  processingTime={0}
+                  onExport={handleExport}
+                  onExportOriginal={currentJob.downloadUrls?.original ? handleExportOriginal : undefined}
+                  onExportTranslated={currentJob.downloadUrls?.translated ? handleExportTranslated : undefined}
+                />
+              </>
             )}
           </section>
         </div>
 
-        <section className="mt-4 rounded-md border border-slate-200 bg-slate-900 text-slate-100">
-          <div className="flex items-center justify-between border-b border-slate-700 px-3 py-2">
-            <h3 className="text-sm font-medium">Runtime Logs</h3>
+        <section className="mt-4 rounded-md border border-slate-800 bg-slate-900/90 text-slate-100 backdrop-blur">
+          <div className="flex items-center justify-between border-b border-slate-800 px-3 py-2">
+            <h3 className="text-sm font-medium text-slate-200">Runtime Logs</h3>
             <div className="text-xs">
               WS: <span className={wsConnected ? 'text-emerald-400' : 'text-amber-400'}>{wsConnected ? 'connected' : 'reconnecting'}</span>
             </div>
           </div>
-          <div className="max-h-40 overflow-auto px-3 py-2 text-xs leading-5">
-            {runtimeLogs.length === 0 ? <p className="text-slate-400">No logs yet</p> : runtimeLogs.map((line, idx) => <p key={idx}>{line}</p>)}
+          <div className="max-h-40 overflow-auto px-3 py-2 text-xs leading-5 text-slate-300">
+            {runtimeLogs.length === 0 ? <p className="text-slate-500">No logs yet</p> : runtimeLogs.map((line, idx) => <p key={idx}>{line}</p>)}
           </div>
         </section>
       </main>
