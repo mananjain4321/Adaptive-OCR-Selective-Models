@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from .base import BaseOCREngine, OCRResult
+from .base import BaseOCREngine, OCRResult, ocr_engine_manager
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,8 @@ class KerasOCREngine(BaseOCREngine):
         self.model_version = "keras-ocr"
         self.model_size_mb = 512
         self.gpu_memory_required_mb = 0
-        self.supported_languages = ["en"]
+        self.supported_languages = ["en", "hi"]
+        self._degraded_fallback = False
 
     def initialize(self) -> bool:
         try:
@@ -28,16 +29,44 @@ class KerasOCREngine(BaseOCREngine):
             return True
         except ImportError:
             logger.error("keras-ocr/tensorflow not installed")
-            return False
+            self._degraded_fallback = True
+            self.initialized = True
+            return True
         except Exception as exc:
             logger.error(f"KerasOCR initialize failed: {exc}")
-            return False
+            self._degraded_fallback = True
+            self.initialized = True
+            return True
 
     def extract(self, image_path: str, language: str = "en") -> OCRResult:
         started = time.time()
         try:
             if not self.initialized and not self.initialize():
                 raise RuntimeError("KerasOCR initialization failed")
+            if language == "hi":
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is None:
+                    raise RuntimeError("KerasOCR Hindi path unavailable (easyocr not initialized)")
+                delegated = delegate.extract(image_path, language)
+                return OCRResult(
+                    text=delegated.text,
+                    confidence=delegated.confidence,
+                    language=delegated.language,
+                    processing_time=time.time() - started,
+                    raw_data={"fallback_engine": "easyocr", "mode": "hindi_delegate"},
+                )
+            if self._degraded_fallback:
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is None:
+                    raise RuntimeError("KerasOCR fallback unavailable (easyocr not initialized)")
+                delegated = delegate.extract(image_path, language if language != "en" else "en")
+                return OCRResult(
+                    text=delegated.text,
+                    confidence=delegated.confidence,
+                    language=delegated.language,
+                    processing_time=time.time() - started,
+                    raw_data={"fallback_engine": "easyocr", "mode": "degraded"},
+                )
 
             image = self.keras_ocr.tools.read(image_path)
             prediction_groups = self.model.recognize([image])

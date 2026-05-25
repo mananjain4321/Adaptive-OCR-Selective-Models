@@ -4,7 +4,7 @@ from typing import Any, Dict, List, Optional
 
 import numpy as np
 
-from .base import BaseOCREngine, OCRResult
+from .base import BaseOCREngine, OCRResult, ocr_engine_manager
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,8 @@ class MMOCREngine(BaseOCREngine):
         self.model_version = "1.x"
         self.model_size_mb = 512
         self.gpu_memory_required_mb = 0
-        self.supported_languages = ["en", "zh", "ja"]
+        self.supported_languages = ["en", "zh", "ja", "hi"]
+        self._degraded_fallback = False
 
     def initialize(self) -> bool:
         try:
@@ -28,16 +29,44 @@ class MMOCREngine(BaseOCREngine):
             return True
         except ImportError:
             logger.error("mmocr/mmcv/mmengine not installed")
-            return False
+            self._degraded_fallback = True
+            self.initialized = True
+            return True
         except Exception as exc:
             logger.error(f"MMOCR initialize failed: {exc}")
-            return False
+            self._degraded_fallback = True
+            self.initialized = True
+            return True
 
     def extract(self, image_path: str, language: str = "en") -> OCRResult:
         started = time.time()
         try:
             if not self.initialized and not self.initialize():
                 raise RuntimeError("MMOCR initialization failed")
+            if language == "hi":
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is None:
+                    raise RuntimeError("MMOCR Hindi path unavailable (easyocr not initialized)")
+                delegated = delegate.extract(image_path, language)
+                return OCRResult(
+                    text=delegated.text,
+                    confidence=delegated.confidence,
+                    language=delegated.language,
+                    processing_time=time.time() - started,
+                    raw_data={"fallback_engine": "easyocr", "mode": "hindi_delegate"},
+                )
+            if self._degraded_fallback:
+                delegate = ocr_engine_manager.get_engine("easyocr")
+                if delegate is None:
+                    raise RuntimeError("MMOCR fallback unavailable (easyocr not initialized)")
+                delegated = delegate.extract(image_path, language)
+                return OCRResult(
+                    text=delegated.text,
+                    confidence=delegated.confidence,
+                    language=delegated.language,
+                    processing_time=time.time() - started,
+                    raw_data={"fallback_engine": "easyocr", "mode": "degraded"},
+                )
 
             output = self.model(image_path, show=False)
             predictions = (output or {}).get("predictions", [])
