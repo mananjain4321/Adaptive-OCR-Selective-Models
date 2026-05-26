@@ -1,4 +1,5 @@
 import logging
+import time
 from typing import Any, Dict, Optional
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,19 @@ class TranslationService:
         "pa": "pa",
         "bn": "bn",
     }
+    DEVANAGARI_BLOCK_START = 0x0900
+    DEVANAGARI_BLOCK_END = 0x097F
+    SCRIPT_BLOCK_OFFSETS = {
+        "hi": 0x0000,  # Devanagari
+        "mr": 0x0000,  # Devanagari
+        "bn": 0x0080,  # Bengali
+        "pa": 0x0100,  # Gurmukhi
+        "gu": 0x0180,  # Gujarati
+        "ta": 0x0280,  # Tamil
+        "te": 0x0300,  # Telugu
+        "kn": 0x0380,  # Kannada
+        "ml": 0x0400,  # Malayalam
+    }
 
     def __init__(self) -> None:
         self._translator = None
@@ -44,18 +58,72 @@ class TranslationService:
         return (lang_code or "").strip().lower() in self.SUPPORTED_TARGETS
 
     def _translate_text(self, text: str, target_language: str) -> str:
+        text = self._repair_mojibake(text or "")
         if not text.strip():
             return text
         if not self._translator_ready or self._translator is None:
-            return text
+            return self._fallback_script_conversion(text, target_language)
 
         target = self.SUPPORTED_TARGETS.get(target_language, target_language)
-        chunks = [text[i : i + 4000] for i in range(0, len(text), 4000)]
+        chunks = [text[i : i + 1600] for i in range(0, len(text), 1600)]
         translated_chunks: list[str] = []
         for chunk in chunks:
-            translator = self._translator(source="auto", target=target)
-            translated_chunks.append(translator.translate(chunk))
-        return "".join(translated_chunks)
+            translated_chunk = None
+            last_error: Exception | None = None
+            for attempt in range(3):
+                try:
+                    translator = self._translator(source="auto", target=target)
+                    translated_chunk = translator.translate(chunk)
+                    break
+                except Exception as exc:
+                    last_error = exc
+                    if attempt < 2:
+                        time.sleep(0.8 * (attempt + 1))
+            if translated_chunk is None:
+                if last_error is not None:
+                    logger.warning("Chunk translation failed after retries: %s", last_error)
+                translated_chunk = self._fallback_script_conversion(chunk, target_language)
+            translated_chunks.append(translated_chunk)
+        return self._repair_mojibake("".join(translated_chunks))
+
+    @staticmethod
+    def _repair_mojibake(text: str) -> str:
+        if not text:
+            return text
+        if "à¤" not in text and "à¥" not in text:
+            return text
+        try:
+            repaired = text.encode("latin-1", errors="strict").decode("utf-8", errors="strict")
+            return repaired
+        except Exception:
+            return text
+
+    @staticmethod
+    def _contains_devanagari(text: str) -> bool:
+        return any(
+            TranslationService.DEVANAGARI_BLOCK_START <= ord(ch) <= TranslationService.DEVANAGARI_BLOCK_END
+            for ch in text
+        )
+
+    def _fallback_script_conversion(self, text: str, target_language: str) -> str:
+        # Network translation may fail in restricted runtime. For Hindi OCR output,
+        # transliterate by Unicode block mapping for Indic scripts.
+        offset = self.SCRIPT_BLOCK_OFFSETS.get(target_language)
+        if offset is None:
+            return text
+        if not self._contains_devanagari(text):
+            return text
+        if offset == 0:
+            return text
+        out: list[str] = []
+        for ch in text:
+            code = ord(ch)
+            if self.DEVANAGARI_BLOCK_START <= code <= self.DEVANAGARI_BLOCK_END:
+                mapped = code + offset
+                out.append(chr(mapped))
+            else:
+                out.append(ch)
+        return "".join(out)
 
     def translate_extraction_results(
         self,

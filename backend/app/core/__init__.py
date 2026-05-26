@@ -79,6 +79,8 @@ ENGINE_RUNTIME_REQUIREMENTS = {
     },
 }
 
+EXTRA_ENGINE_CATALOG = {}
+
 
 def _parse_external_engine_map() -> dict:
     configured = getattr(settings, "OCR_ENGINE_PYTHON_EXECUTABLES", {}) or {}
@@ -244,3 +246,20 @@ def initialize_engines():
                 supported_languages=meta.supported_languages,
                 model_size_mb=meta.model_size_mb,
             )
+
+    # Register additional requested OCR/catalog entries without changing
+    # current working engine execution paths.
+    for engine_name, meta in EXTRA_ENGINE_CATALOG.items():
+        if ocr_engine_manager.get_engine(engine_name) is not None:
+            continue
+        if engine_name in ocr_engine_manager.list_engines():
+            continue
+        ocr_engine_manager.register_unavailable_engine(
+            engine_name,
+            meta["display_name"],
+            meta["reason"],
+            runtime_status=meta["runtime_status"],
+            gpu_supported=meta["gpu_supported"],
+            supported_languages=meta["supported_languages"],
+            model_size_mb=meta["model_size_mb"],
+        )

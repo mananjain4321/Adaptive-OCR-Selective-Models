@@ -7,6 +7,7 @@ export type OCRStreamEvent = {
   progress_percent?: number;
   text?: string;
   confidence?: number;
+  processing_time?: number;
   output_language?: string;
   message?: string;
   download_url?: string;

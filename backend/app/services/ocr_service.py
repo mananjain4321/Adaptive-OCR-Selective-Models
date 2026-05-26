@@ -34,6 +34,17 @@ class OCRExtractionService:
         digit_penalty = 0.3 if digits > letters else 0.0
         return float(total * (0.5 + alpha_ratio) - (digit_penalty * total))
 
+    @staticmethod
+    def _repair_mojibake(text: str) -> str:
+        if not text:
+            return text
+        if "à¤" not in text and "à¥" not in text:
+            return text
+        try:
+            return text.encode("latin-1", errors="strict").decode("utf-8", errors="strict")
+        except Exception:
+            return text
+
     def _extract_best_result(
         self,
         engine,
@@ -218,14 +229,14 @@ class OCRExtractionService:
                 
                 extraction_results["pages"].append({
                     "page_number": i,
-                    "text": result.text,
+                    "text": self._repair_mojibake(result.text),
                     "confidence": result.confidence,
                     "language": result.language,
                     "processing_time": result.processing_time,
                 })
                 
                 extraction_results["confidence_scores"].append(result.confidence)
-                all_text.append(result.text)
+                all_text.append(self._repair_mojibake(result.text))
 
                 if progress_callback is not None:
                     try:
@@ -234,12 +245,13 @@ class OCRExtractionService:
                         logger.warning(f"Progress callback failed: {callback_error}")
                 if page_callback is not None:
                     try:
+                        cleaned_text = self._repair_mojibake(result.text)
                         page_callback(
                             {
                                 "event": "page_complete",
                                 "page_number": i,
                                 "total_pages": len(page_images),
-                                "text": result.text,
+                                "text": cleaned_text,
                                 "confidence": result.confidence,
                                 "language": result.language,
                                 "processing_time": result.processing_time,
@@ -310,7 +322,7 @@ class OCRExtractionService:
             
             return {
                 "engine": engine_name,
-                "text": result.text,
+                "text": self._repair_mojibake(result.text),
                 "confidence": result.confidence,
                 "language": result.language,
                 "processing_time": extraction_time,

@@ -14,6 +14,8 @@ interface OCRJob {
   extractedText: string;
   confidence: number;
   pageTexts?: Record<number, string>;
+  pageConfidences?: Record<number, number>;
+  extractionTimeSec?: number;
   downloadUrls?: {
     default?: string;
     original?: string;

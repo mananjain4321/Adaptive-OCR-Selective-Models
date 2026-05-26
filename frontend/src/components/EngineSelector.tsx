@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
 import { getOCREngines } from '../services/api';
 import { useAppStore } from '../store/appStore';
 import { GlassSkeleton } from './GlassSkeleton';
+import { Gauge, Languages } from 'lucide-react';
 
 interface Engine {
   name: string;
@@ -27,7 +27,19 @@ export const EngineSelector: React.FC = () => {
       try {
         const response = await getOCREngines();
         if (response.status === 'success') {
-          const list: Engine[] = response.engines || [];
+          const allowed = new Set([
+            'paddleocr',
+            'tesseract',
+            'easyocr',
+            'rapidocr',
+            'trocr',
+            'mmocr',
+            'nougat',
+            'surya',
+            'doctr',
+            'kerasocr',
+          ]);
+          const list: Engine[] = (response.engines || []).filter((e: Engine) => allowed.has(e.name));
           setEngines(list);
           if (!selectedEngine) {
             const preferred = ['tesseract', 'easyocr', 'paddleocr', 'trocr', 'doctr', 'surya'];
@@ -68,42 +80,46 @@ export const EngineSelector: React.FC = () => {
     return 'text-rose-400';
   };
 
+  const selected = engines.find((e) => e.name === selectedEngine) || null;
+
   return (
     <div className="space-y-4">
       <h3 className="text-lg font-semibold text-slate-100">Select OCR Engine</h3>
+      <div className="space-y-3">
+        <select
+          value={selectedEngine || ''}
+          onChange={(e) => setSelectedEngine(e.target.value)}
+          className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 outline-none ring-cyan-400 focus:ring-1"
+        >
+          {engines.map((engine) => (
+            <option key={engine.name} value={engine.name}>
+              {engine.display_name} ({engine.runtime_status})
+            </option>
+          ))}
+        </select>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {engines.map((engine) => (
-          <motion.button
-            key={engine.name}
-            onClick={() => engine.available && setSelectedEngine(engine.name)}
-            disabled={!engine.available}
-            className={`p-4 rounded-md border transition-all duration-300 ${
-              selectedEngine === engine.name
-                ? 'border-cyan-400 bg-slate-900 shadow-[0_0_0_1px_rgba(34,211,238,0.15),0_12px_34px_rgba(14,116,144,0.35)]'
-                : 'border-slate-700 bg-slate-950/70 hover:border-slate-500 hover:shadow-[0_12px_30px_rgba(15,23,42,0.6)]'
-            } ${!engine.available ? 'opacity-60 cursor-not-allowed' : ''}`}
-            whileHover={engine.available ? { y: -3, scale: 1.01 } : undefined}
-            whileTap={engine.available ? { scale: 0.99 } : undefined}
-          >
-            <div className="text-left">
-              <h4 className="font-semibold text-slate-100">{engine.display_name}</h4>
-              <p className={`text-xs mt-1 font-medium ${statusColor(engine.runtime_status)}`}>
-                {engine.runtime_status}
-              </p>
-              {!engine.available && engine.reason && (
-                <p className="text-xs text-rose-400 mt-1">{engine.reason}</p>
-              )}
-              <p className="text-xs text-slate-400">Model: {engine.model_size_mb}MB</p>
-              {engine.gpu_supported && (
-                <p className="text-xs text-emerald-400 mt-1">GPU Supported</p>
-              )}
-              <p className="text-xs text-slate-400 mt-2">
-                Languages: {engine.supported_languages.slice(0, 3).join(', ')}...
-              </p>
+        {selected && (
+          <div className="rounded-xl border border-slate-700 bg-slate-950/70 p-3">
+            <div className="flex items-center justify-between">
+              <h4 className="font-semibold text-slate-100">{selected.display_name}</h4>
+              <p className={`text-xs font-semibold ${statusColor(selected.runtime_status)}`}>{selected.runtime_status}</p>
             </div>
-          </motion.button>
-        ))}
+            <p className={`mt-1 text-xs ${selected.gpu_supported ? 'text-cyan-300' : 'text-amber-300'}`}>
+              {selected.gpu_supported ? 'GPU enabled when available' : 'CPU optimized'}
+            </p>
+            <div className="mt-2 flex items-center gap-1 text-xs text-slate-400">
+              <Languages className="h-3.5 w-3.5" />
+              {(selected.supported_languages || []).join(', ') || 'n/a'}
+            </div>
+            <div className="mt-1 flex items-center gap-1 text-xs text-slate-400">
+              <Gauge className="h-3.5 w-3.5" />
+              Model: {selected.model_size_mb}MB
+            </div>
+            {!selected.available && selected.reason && (
+              <p className="mt-2 text-xs text-rose-400">{selected.reason}</p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

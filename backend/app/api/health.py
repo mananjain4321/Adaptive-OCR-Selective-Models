@@ -43,9 +43,12 @@ async def list_ocr_engines():
     """List available OCR engines"""
     try:
         engines = ocr_engine_manager.list_engines()
+        allowed_engine_keys = {item.value for item in OCREngineType}
         
         engine_list = []
         for name, info in engines.items():
+            if name not in allowed_engine_keys:
+                continue
             engine_list.append({
                 "name": name,
                 "display_name": info["name"],

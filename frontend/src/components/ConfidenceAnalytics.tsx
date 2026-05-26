@@ -2,21 +2,21 @@ import React, { useMemo } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 
 interface ConfidenceAnalyticsProps {
-  pageTexts?: Record<number, string>;
+  pageConfidences?: Record<number, number>;
   confidence: number;
 }
 
-export const ConfidenceAnalytics: React.FC<ConfidenceAnalyticsProps> = ({ pageTexts, confidence }) => {
+export const ConfidenceAnalytics: React.FC<ConfidenceAnalyticsProps> = ({ pageConfidences, confidence }) => {
   const data = useMemo(() => {
-    const entries = Object.entries(pageTexts || {})
-      .map(([k, text]) => {
-        const length = (text || '').trim().length;
-        const normalized = Math.min(100, Math.max(8, Math.round(length / 18)));
-        return { page: `P${k}`, score: normalized };
+    const entries = Object.entries(pageConfidences || {})
+      .map(([k, raw]) => {
+        const value = typeof raw === 'number' ? raw : 0;
+        const normalized = value <= 1 ? value * 100 : value;
+        return { page: `P${k}`, score: Math.max(0, Math.min(100, normalized)) };
       })
       .sort((a, b) => Number(a.page.slice(1)) - Number(b.page.slice(1)));
     return entries.slice(0, 12);
-  }, [pageTexts]);
+  }, [pageConfidences]);
 
   const overall = Math.round((confidence || 0) * 100);
 
