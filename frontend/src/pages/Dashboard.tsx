@@ -10,6 +10,7 @@ import { NeuralBackground } from '../components/NeuralBackground';
 import { StatusTimeline } from '../components/StatusTimeline';
 import { ConfidenceAnalytics } from '../components/ConfidenceAnalytics';
 import { GlassSkeleton } from '../components/GlassSkeleton';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { useAppStore } from '../store/appStore';
 import { startExtraction, getExtractionResults, exportToDocx } from '../services/api';
 import { connectOCRWebSocket, OCRStreamEvent } from '../services/websocket';
@@ -27,6 +28,8 @@ import {
   Languages,
   LayoutDashboard,
   Play,
+  Keyboard,
+  RefreshCw,
   Settings,
   Sparkles,
   Workflow,
@@ -327,6 +330,33 @@ export const Dashboard: React.FC = () => {
     { icon: Settings, label: 'Settings', action: () => scrollToRef(logsRef) },
   ];
 
+  const activePage = currentJob
+    ? Math.max(1, Math.ceil((currentJob.extractionProgress / 100) * Math.max(1, currentJob.totalPages)))
+    : 0;
+
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const meta = e.ctrlKey || e.metaKey;
+      if (!meta) return;
+      if (e.key === 'Enter' && currentJob && selectedEngine && currentJob.extractionStatus === 'idle') {
+        e.preventDefault();
+        handleStartExtraction();
+      }
+      if (
+        (e.key === 'R' || e.key === 'r') &&
+        e.shiftKey &&
+        currentJob &&
+        (currentJob.extractionStatus === 'completed' || currentJob.extractionStatus === 'idle')
+      ) {
+        e.preventDefault();
+        handleResetExtraction();
+      }
+    };
+
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [currentJob, selectedEngine]);
+
   return (
     <div className={`relative min-h-screen overflow-hidden ${isLightTheme ? 'bg-slate-100 text-slate-900' : 'bg-[#0f1115] text-[#f3f6fb]'}`}>
       <NeuralBackground />
@@ -371,7 +401,32 @@ export const Dashboard: React.FC = () => {
         </div>
       </header>
 
+      <ErrorBoundary>
       <main className="relative mx-auto max-w-[1700px] px-4 py-4">
+        <section className="mb-4 grid grid-cols-1 gap-3 md:grid-cols-4">
+          <div className="rounded-xl border border-white/10 bg-[#161b22]/70 px-3 py-2">
+            <p className="text-[11px] text-slate-400">Active Engine</p>
+            <p className="text-sm font-semibold text-slate-100">{selectedEngine || 'Not selected'}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-[#161b22]/70 px-3 py-2">
+            <p className="text-[11px] text-slate-400">Document Pages</p>
+            <p className="text-sm font-semibold text-slate-100">{currentJob?.totalPages || 0}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-[#161b22]/70 px-3 py-2">
+            <p className="text-[11px] text-slate-400">Current Page</p>
+            <p className="text-sm font-semibold text-slate-100">{activePage || '-'}</p>
+          </div>
+          <div className="rounded-xl border border-white/10 bg-[#161b22]/70 px-3 py-2">
+            <p className="text-[11px] text-slate-400">Quick Shortcuts</p>
+            <p className="inline-flex items-center gap-1 text-xs text-cyan-300">
+              <Keyboard className="h-3.5 w-3.5" /> Start: Ctrl/Cmd+Enter
+            </p>
+            <p className="inline-flex items-center gap-1 text-xs text-amber-300">
+              <RefreshCw className="h-3.5 w-3.5" /> Reset: Ctrl/Cmd+Shift+R
+            </p>
+          </div>
+        </section>
+
         <div className="grid grid-cols-12 items-start gap-4">
           <aside
             className={`col-span-12 h-fit rounded-2xl p-2 backdrop-blur transition-all ${
@@ -413,14 +468,16 @@ export const Dashboard: React.FC = () => {
                 </div>
               )}
               {currentJob && currentJob.totalPages > 0 && (
-                <PDFViewer
-                  filePath={currentJob.fileUrl}
-                  totalPages={currentJob.totalPages}
-                  activePage={Math.max(
-                    1,
-                    Math.ceil((currentJob.extractionProgress / 100) * Math.max(1, currentJob.totalPages))
-                  )}
-                />
+                <ErrorBoundary>
+                  <PDFViewer
+                    filePath={currentJob.fileUrl}
+                    totalPages={currentJob.totalPages}
+                    activePage={Math.max(
+                      1,
+                      Math.ceil((currentJob.extractionProgress / 100) * Math.max(1, currentJob.totalPages))
+                    )}
+                  />
+                </ErrorBoundary>
               )}
             </div>
           </section>
@@ -584,7 +641,34 @@ export const Dashboard: React.FC = () => {
             </div>
           )}
         </section>
+        {currentJob && (
+          <section className="mt-4 rounded-2xl border border-white/10 bg-[#161b22]/70 p-3 backdrop-blur">
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={handleStartExtraction}
+                disabled={currentJob.extractionStatus !== 'idle' || !selectedEngine}
+                className="rounded-lg bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-slate-950 disabled:opacity-40"
+              >
+                Start OCR
+              </button>
+              <button
+                onClick={handleResetExtraction}
+                className="rounded-lg border border-white/15 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-white/[0.08]"
+              >
+                Reset
+              </button>
+              <button
+                onClick={handleExport}
+                disabled={currentJob.extractionStatus !== 'completed'}
+                className="rounded-lg border border-emerald-400/30 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-300 disabled:opacity-40"
+              >
+                Export DOCX
+              </button>
+            </div>
+          </section>
+        )}
       </main>
+      </ErrorBoundary>
       {showNotifications && (
         <div className="fixed right-4 top-20 z-50 w-80 rounded-xl border border-white/10 bg-[#161b22] p-3 shadow-2xl">
           <div className="mb-2 flex items-center justify-between">
