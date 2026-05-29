@@ -16,12 +16,17 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, totalPages, acti
   const [pageNumber, setPageNumber] = React.useState(1);
   const [scale, setScale] = React.useState(1.1);
   const [isFullscreen, setIsFullscreen] = React.useState(false);
+  const [pdfError, setPdfError] = React.useState<string>('');
 
   React.useEffect(() => {
     if (activePage && activePage >= 1 && activePage <= totalPages) {
       setPageNumber(activePage);
     }
   }, [activePage, totalPages]);
+
+  React.useEffect(() => {
+    setPdfError('');
+  }, [filePath]);
 
   const goToPreviousPage = () => setPageNumber((prev) => Math.max(1, prev - 1));
   const goToNextPage = () => setPageNumber((prev) => Math.min(totalPages, prev + 1));
@@ -69,7 +74,11 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, totalPages, acti
                   }`}
                 >
                   <div className="overflow-hidden rounded bg-slate-900 p-1">
-                    <Document file={filePath} loading={<span className="text-[10px]">...</span>}>
+                    <Document
+                      file={filePath}
+                      loading={<span className="text-[10px]">...</span>}
+                      onLoadError={(err) => setPdfError(err?.message || 'Failed to load PDF')}
+                    >
                       <Page pageNumber={n} width={120} renderTextLayer={false} renderAnnotationLayer={false} />
                     </Document>
                   </div>
@@ -81,11 +90,26 @@ export const PDFViewer: React.FC<PDFViewerProps> = ({ filePath, totalPages, acti
         </div>
 
         <div className="col-span-12 overflow-auto rounded-xl border border-slate-800 bg-slate-950/70 p-2 lg:col-span-10">
-          <div className="flex justify-center">
-            <Document file={filePath} loading={<p className="animate-pulse text-sm text-slate-400">Loading PDF...</p>}>
-              <Page pageNumber={pageNumber} scale={scale} />
-            </Document>
-          </div>
+          {pdfError ? (
+            <div className="flex h-full min-h-[360px] items-center justify-center">
+              <div className="max-w-md rounded-xl border border-rose-400/30 bg-rose-500/10 p-4 text-center">
+                <p className="text-sm font-semibold text-rose-300">PDF preview unavailable</p>
+                <p className="mt-1 text-xs text-rose-200/90">
+                  {pdfError}. Ensure backend is running at <span className="font-mono">http://localhost:8000</span>.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="flex justify-center">
+              <Document
+                file={filePath}
+                loading={<p className="animate-pulse text-sm text-slate-400">Loading PDF...</p>}
+                onLoadError={(err) => setPdfError(err?.message || 'Failed to load PDF')}
+              >
+                <Page pageNumber={pageNumber} scale={scale} />
+              </Document>
+            </div>
+          )}
         </div>
       </div>
 

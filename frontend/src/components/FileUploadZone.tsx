@@ -39,9 +39,9 @@ export const FileUploadZone: React.FC = () => {
         addJob({
           id: response.job_id,
           fileName: response.file_name,
-          fileSize: response.file_size,
-          fileUrl: response.file_url,
-          totalPages: response.total_pages,
+          fileSize: Number(response.file_size || 0),
+          fileUrl: String(response.file_url || ''),
+          totalPages: Number(response.total_pages || 0),
           uploadedAt: response.upload_time,
           language: response.language || 'en',
           selectedEngine: null,
